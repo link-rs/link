@@ -81,7 +81,33 @@ cargo run                      # starts the REPL
 
 You can also run `cargo install` and get a compiled binary that you can invoke anywhere.
 
-Note that as of EV16, each invocation of `ctl` resets the device.  So for example, `ctl ui loopback alaw` will do nothing, because the loopback configuration is only stored in RAM and will revert back to the default (`off`) on reset.  If you want to control in-memory parameters, it's better to use the REPL or `web-ctl`.
+By default, each invocation of `ctl` resets the device via DTR. Use `--reset=false` before the command to skip reset initialization and open with DTR deasserted:
+
+```bash
+ctl --reset=false ui sframe-key get
+ctl --reset=true ui info
+ctl --reset=false  # Start the REPL without resetting
+```
+
+Use `--drain=true` to discard pending serial input before the detection handshake and command. This reads until the port has been idle for 50 ms and clears the internal protocol buffers. The default is `--drain=false`.
+
+```bash
+ctl --reset=false --drain=true ui sframe-key get
+ctl --reset=false --drain=true  # Drain before entering the REPL
+```
+
+To automate multiple commands on one persistent serial connection, repeat `--execute`. Commands run in order and execution stops with a nonzero exit status on the first error. `wait` pauses in seconds without closing the connection:
+
+```bash
+ctl --drain=true \
+  --execute 'mgmt version set 17' \
+  --execute 'wait 5' \
+  --execute 'ui sframe-key set 7369787465656E2062797465206B6579'
+```
+
+Arguments inside each command support shell-style quoting, for example `--execute 'net wifi add "My Network" "My Password"'`. All commands are parsed before the serial port is opened. Use either `--execute` options or a positional command in an invocation.
+
+This option also applies when using `--port` or auto-detection. On Linux, the serial driver may still briefly assert DTR while opening the port, so reset-free operation depends on the driver and hardware. The REPL and `web-ctl` keep the connection open for successive commands that use in-memory state.
 
 **web-ctl** (browser): Build and serve with:
 

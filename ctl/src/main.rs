@@ -7,7 +7,7 @@ mod handlers;
 mod serial;
 
 use clap::{FromArgMatches, Parser, Subcommand};
-use link::ctl::{CtlCore, SetTimeout};
+use link::ctl::{CtlCore, CtlPort, SetTimeout};
 use rand::Rng;
 use reedline_repl_rs::clap::ArgMatches;
 use reedline_repl_rs::{CallBackMap, Repl};
@@ -36,8 +36,32 @@ struct Cli {
     #[arg(short, long, default_value_t = link::uart_config::HIGH_SPEED.baudrate)]
     baud: u32,
 
+    /// Reset the device when connecting (set false to preserve in-memory state)
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    reset: bool,
+
+    /// Drain pending serial input before communicating with the device
+    #[arg(long, default_value_t = false, action = clap::ArgAction::Set)]
+    drain: bool,
+
+    /// Execute a command on a shared connection (repeat to run multiple commands)
+    #[arg(long, value_name = "COMMAND", value_parser = parse_command)]
+    execute: Vec<Command>,
+
     #[command(subcommand)]
     command: Option<Command>,
+}
+
+impl Cli {
+    fn validate(&self) -> Result<(), clap::Error> {
+        if !self.execute.is_empty() && self.command.is_some() {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                "--execute cannot be combined with a positional command",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Parser)]
@@ -45,6 +69,13 @@ struct Cli {
 struct ReplCli {
     #[command(subcommand)]
     command: Command,
+}
+
+fn parse_command(input: &str) -> Result<Command, String> {
+    let args = shlex::split(input).ok_or("Unterminated quote or escape in command")?;
+    ReplCli::try_parse_from(std::iter::once(String::new()).chain(args))
+        .map(|cli| cli.command)
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -97,6 +128,9 @@ enum Command {
 
     /// Exit the REPL
     Exit,
+
+    /// Wait while keeping the serial connection open
+    Wait { seconds: u64 },
 }
 
 #[derive(Debug, Clone, Copy, Default, clap::ValueEnum)]
@@ -678,8 +712,19 @@ enum NetBlasterAction {
 }
 
 /// Open a serial port with standard settings using tokio-serial.
-fn open_serial_port(port_name: &str, baud: u32) -> Result<SerialStream, tokio_serial::Error> {
+fn open_serial_port(
+    port_name: &str,
+    baud: u32,
+    reset: bool,
+) -> Result<SerialStream, tokio_serial::Error> {
     let builder = tokio_serial::new(port_name, baud).parity(tokio_serial::Parity::Even);
+    // DTR drives MGMT reset. Avoid asserting it when preserving device state.
+    // Linux drivers may still briefly assert DTR during the underlying open.
+    let builder = if reset {
+        builder
+    } else {
+        builder.dtr_on_open(false)
+    };
     SerialStream::open(&builder)
 }
 
@@ -695,14 +740,18 @@ fn available_ports() -> Vec<SerialPortInfo> {
 
 /// Try to connect to a specific port and verify it's a Link device.
 /// Returns the Core if successful, None if connection failed or not a Link device.
-async fn try_connect(port_name: &str, baud: u32) -> Option<Core> {
-    let stream = open_serial_port(port_name, baud).ok()?;
+async fn try_connect(port_name: &str, baud: u32, reset: bool, drain: bool) -> Option<Core> {
+    let stream = open_serial_port(port_name, baud, reset).ok()?;
     let port = TokioSerialPort::new(stream);
     let mut core = new_core(port);
 
     // Ensure MGMT chip is running (not held in reset by DTR)
     let delay_ms = |ms| tokio::time::sleep(Duration::from_millis(ms));
-    core.init_port(delay_ms).await;
+    if reset {
+        core.init_port(delay_ms).await;
+    }
+
+    drain_buffers(&mut core, drain).await;
 
     // Set timeout for hello check - needs to be long enough for device initialization
     // (codec init takes ~850ms+ due to VMID capacitor charging and I2S timing)
@@ -721,7 +770,7 @@ async fn try_connect(port_name: &str, baud: u32) -> Option<Core> {
 }
 
 /// Find a Link device among available ports and return a connected Core.
-async fn find_link_device(baud: u32) -> Option<(Core, String)> {
+async fn find_link_device(baud: u32, reset: bool, drain: bool) -> Option<(Core, String)> {
     let all_ports: Vec<_> = available_ports().into_iter().map(|p| p.port_name).collect();
 
     if all_ports.is_empty() {
@@ -731,7 +780,7 @@ async fn find_link_device(baud: u32) -> Option<(Core, String)> {
     println!("Scanning for Link devices...");
 
     for port_name in &all_ports {
-        if let Some(mut core) = try_connect(port_name, baud).await {
+        if let Some(mut core) = try_connect(port_name, baud, reset, drain).await {
             println!("Found Link device on {}", port_name);
 
             // Wait for MGMT to be fully ready for tunneling
@@ -740,7 +789,7 @@ async fn find_link_device(baud: u32) -> Option<(Core, String)> {
             }
 
             // Clear any stale data from buffers after hello exchanges
-            core.drain();
+            drain_buffers(&mut core, drain).await;
             return Some((core, port_name.clone()));
         }
     }
@@ -749,7 +798,7 @@ async fn find_link_device(baud: u32) -> Option<(Core, String)> {
 }
 
 /// Prompt user to manually select a port and connect.
-fn manually_select_port(baud: u32) -> Result<(Core, String), String> {
+fn manually_select_port(baud: u32, reset: bool) -> Result<(Core, String), String> {
     let all_ports: Vec<_> = available_ports().into_iter().map(|p| p.port_name).collect();
 
     if all_ports.is_empty() {
@@ -783,11 +832,19 @@ fn manually_select_port(baud: u32) -> Result<(Core, String), String> {
     }
 
     let port_name = &all_ports[choice - 1];
-    let stream =
-        open_serial_port(port_name, baud).map_err(|e| format!("Failed to open port: {}", e))?;
+    let stream = open_serial_port(port_name, baud, reset)
+        .map_err(|e| format!("Failed to open port: {}", e))?;
 
     let port = TokioSerialPort::new(stream);
     Ok((new_core(port), port_name.clone()))
+}
+
+/// Clear protocol buffers and optionally consume serial input until the port is idle.
+async fn drain_buffers(core: &mut Core, drain: bool) {
+    if drain {
+        core.port_mut().drain_port().await;
+    }
+    core.drain();
 }
 
 /// Open a connection to the device
@@ -795,24 +852,28 @@ async fn connect(
     port: Option<String>,
     baud: u32,
     auto_detect_link: bool,
+    reset: bool,
+    drain: bool,
 ) -> Result<(Core, String), Box<dyn std::error::Error>> {
     let delay_ms = |ms| tokio::time::sleep(Duration::from_millis(ms));
 
     // If user specified a port, connect directly
     if let Some(port_name) = port {
-        let stream = open_serial_port(&port_name, baud)?;
+        let stream = open_serial_port(&port_name, baud, reset)?;
         let port = TokioSerialPort::new(stream);
         let mut core = new_core(port);
-        core.init_port(delay_ms).await;
+        if reset {
+            core.init_port(delay_ms).await;
+        }
 
         // Clear any stale data from buffers after hello exchanges
-        core.drain();
+        drain_buffers(&mut core, drain).await;
 
         return Ok((core, port_name));
     }
 
     if auto_detect_link {
-        if let Some((app, port_name)) = find_link_device(baud).await {
+        if let Some((app, port_name)) = find_link_device(baud, reset, drain).await {
             return Ok((app, port_name));
         }
     }
@@ -821,11 +882,13 @@ async fn connect(
     if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
         return Err("No Link device found".into());
     }
-    let (mut core, port_name) = manually_select_port(baud)?;
-    core.init_port(delay_ms).await;
+    let (mut core, port_name) = manually_select_port(baud, reset)?;
+    if reset {
+        core.init_port(delay_ms).await;
+    }
 
     // Clear any stale data from buffers after hello exchanges
-    core.drain();
+    drain_buffers(&mut core, drain).await;
 
     Ok((core, port_name))
 }
@@ -861,6 +924,10 @@ async fn dispatch(cmd: Command, core: &mut Core) -> Result<(), Box<dyn std::erro
         }
         Command::Audio { action } => handlers::handle_audio(action, core).await,
         Command::Monitor { target, reset } => handlers::handle_monitor(target, reset, core).await,
+        Command::Wait { seconds } => {
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+            Ok(())
+        }
         Command::Exit => {
             std::process::exit(0);
         }
@@ -998,6 +1065,19 @@ fn exit_handler(
     Ok(None)
 }
 
+fn wait_handler(
+    args: ArgMatches,
+    core: &mut Core,
+) -> Result<Option<String>, reedline_repl_rs::Error> {
+    let seconds = *args.get_one::<u64>("seconds").unwrap();
+    if let Err(e) = tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(dispatch(Command::Wait { seconds }, core))
+    }) {
+        eprintln!("Error: {}", e);
+    }
+    Ok(None)
+}
+
 fn run_repl(core: Core, port_name: &str) -> Result<(), reedline_repl_rs::Error> {
     println!("Connected to {} - entering REPL mode", port_name);
     println!("Type 'help' for available commands, 'exit' to quit\n");
@@ -1011,6 +1091,7 @@ fn run_repl(core: Core, port_name: &str) -> Result<(), reedline_repl_rs::Error> 
     callbacks.insert("audio".to_string(), audio_handler);
     callbacks.insert("monitor".to_string(), monitor_handler);
     callbacks.insert("exit".to_string(), exit_handler);
+    callbacks.insert("wait".to_string(), wait_handler);
 
     let mut repl = Repl::<Core, reedline_repl_rs::Error>::new(core)
         .with_name("ctl")
@@ -1025,25 +1106,138 @@ fn run_repl(core: Core, port_name: &str) -> Result<(), reedline_repl_rs::Error> 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
+    cli.validate().unwrap_or_else(|e| e.exit());
 
-    match cli.command {
-        Some(cmd) => {
-            // CLI mode: connect, run one command, exit
-            let auto_detect_link = can_auto_detect_link(&cmd);
-            let (mut core, port_name) = connect(cli.port, cli.baud, auto_detect_link).await?;
+    let commands = if cli.execute.is_empty() {
+        cli.command.into_iter().collect::<Vec<_>>()
+    } else {
+        cli.execute
+    };
+
+    match commands.first() {
+        Some(first) => {
+            // CLI mode: connect once, run commands in order, exit on the first error.
+            let auto_detect_link = can_auto_detect_link(first);
+            let (mut core, port_name) =
+                connect(cli.port, cli.baud, auto_detect_link, cli.reset, cli.drain).await?;
             println!("Connected to {} at {} baud", port_name, cli.baud);
 
-            if let Err(e) = dispatch(cmd, &mut core).await {
-                eprintln!("Error: {}", e);
-                std::process::exit(1);
+            for cmd in commands {
+                if let Err(e) = dispatch(cmd, &mut core).await {
+                    eprintln!("Error: {}", e);
+                    std::process::exit(1);
+                }
             }
         }
         None => {
             // REPL mode: connect once, run commands in loop
-            let (core, port_name) = connect(cli.port, cli.baud, true).await?;
+            let (core, port_name) = connect(cli.port, cli.baud, true, cli.reset, cli.drain).await?;
             run_repl(core, &port_name)?;
         }
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persistent_commands_preserve_order_and_quoted_arguments() {
+        let cli = Cli::try_parse_from([
+            "ctl",
+            "--execute",
+            "mgmt version set 17",
+            "--execute",
+            "wait 5",
+            "--execute",
+            "ui sframe-key get",
+            "--execute",
+            "net wifi add 'My Network' 'My Password'",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.execute.as_slice(),
+            [
+                Command::Mgmt {
+                    action: MgmtAction::Version {
+                        action: Some(GetSetU8::Set { value: 17 })
+                    }
+                },
+                Command::Wait { seconds: 5 },
+                Command::Ui {
+                    action: UiAction::SFrameKey {
+                        action: Some(GetSetHex::Get)
+                    }
+                },
+                Command::Net {
+                    action: NetAction::Wifi {
+                        action: Some(WifiAction::Add { ssid, password })
+                    }
+                }
+            ] if ssid == "My Network" && password == "My Password"
+        ));
+    }
+
+    #[test]
+    fn invalid_persistent_commands_are_rejected_before_connecting() {
+        for args in [
+            vec!["ctl", "--execute", "ui ping", "--execute", "unknown"],
+            vec!["ctl", "--execute", "net wifi add 'unterminated"],
+            vec!["ctl", "--execute", ""],
+            vec!["ctl", "--execute", "ui ping", "ui", "ping"],
+        ] {
+            assert!(
+                Cli::try_parse_from(args)
+                    .and_then(|cli| cli.validate())
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn connection_reset_option() {
+        assert!(Cli::try_parse_from(["ctl"]).unwrap().reset);
+        assert!(Cli::try_parse_from(["ctl", "--reset=true"]).unwrap().reset);
+        assert!(!Cli::try_parse_from(["ctl", "--reset=false"]).unwrap().reset);
+        assert!(!Cli::try_parse_from(["ctl"]).unwrap().drain);
+        assert!(!Cli::try_parse_from(["ctl", "--drain=false"]).unwrap().drain);
+        assert!(Cli::try_parse_from(["ctl", "--drain=true"]).unwrap().drain);
+
+        let cli = Cli::try_parse_from([
+            "ctl",
+            "--reset=false",
+            "--drain=true",
+            "--port",
+            "/dev/ttyUSB0",
+            "ui",
+            "sframe-key",
+            "get",
+        ])
+        .unwrap();
+        assert!(!cli.reset);
+        assert!(cli.drain);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Ui {
+                action: UiAction::SFrameKey {
+                    action: Some(GetSetHex::Get)
+                }
+            })
+        ));
+        assert!(Cli::try_parse_from(["ctl", "--reset=invalid"]).is_err());
+        assert!(Cli::try_parse_from(["ctl", "--drain=invalid"]).is_err());
+    }
+
+    #[test]
+    fn monitor_reset_is_independent_of_connection_reset() {
+        let cli =
+            Cli::try_parse_from(["ctl", "--reset=false", "monitor", "ui", "--reset"]).unwrap();
+        assert!(!cli.reset);
+        assert!(matches!(
+            cli.command,
+            Some(Command::Monitor { reset: true, .. })
+        ));
+    }
 }
