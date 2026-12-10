@@ -58,7 +58,7 @@ All protocol values and data formats are now aligned between Link and hactar.
 | ClearWifiSsids | `0x0044` | None |
 | GetRelayUrl | `0x0045` | None |
 | SetRelayUrl | `0x0046` | UTF-8 URL string |
-| SetLoopback | `0x0047` | 1 byte: mode (0=Off, 1=Raw, 2=Moq) |
+| SetLoopback | `0x0047` | 1 byte: mode (0=Off, 1=Raw, 2=Middleman, 3=Moq) |
 | GetLoopback | `0x0048` | None |
 | GetLogsEnabled | `0x0049` | None |
 | SetLogsEnabled | `0x004A` | 1 byte: 0=disabled, 1=enabled |

@@ -398,7 +398,8 @@ async fn handle_mgmt<'a, M, U, F, RM: RawMutex, const N: usize>(
         CtlToNet::SetLoopback => {
             let mode = match tlv.value.first().copied().unwrap_or(0) {
                 1 => NetLoopbackMode::Raw,
-                2 => NetLoopbackMode::Moq,
+                2 => NetLoopbackMode::Middleman,
+                3 => NetLoopbackMode::Moq,
                 _ => NetLoopbackMode::Off,
             };
             info!("net: set loopback = {}", mode);

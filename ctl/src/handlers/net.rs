@@ -272,6 +272,11 @@ pub async fn handle_net(
                 println!("NET loopback: raw (local bypass)");
                 Ok(())
             }
+            NetLoopbackAction::Middleman => {
+                core.net_set_loopback(NetLoopbackMode::Middleman).await?;
+                println!("NET loopback: middleman");
+                Ok(())
+            }
             NetLoopbackAction::Moq => {
                 core.net_set_loopback(NetLoopbackMode::Moq).await?;
                 println!("NET loopback: moq (hear own audio via relay)");

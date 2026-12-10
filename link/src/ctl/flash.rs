@@ -942,7 +942,7 @@ impl<P: CtlPort<Error = std::io::Error>> CtlCore<P> {
         }
         .await;
 
-        // Always restore CTL-MGMT UART to normal operation baud rate (1000000)
+        // Always restore CTL-MGMT UART to normal operation baud rate (921600)
         let _ = self
             .port_mut()
             .set_baud_rate(uart_config::HIGH_SPEED.baudrate)
@@ -1103,7 +1103,7 @@ impl<P: CtlPort<Error = std::io::Error>> CtlCore<P> {
         // Release NET chip from reset
         let _ = self.reset_net_to_user(&delay_ms).await;
 
-        // Switch MGMT-UI UART back to normal operation baud rate (1000000)
+        // Switch MGMT-UI UART back to normal operation baud rate (921600)
         let _ = self
             .set_ui_baud_rate(uart_config::HIGH_SPEED.baudrate)
             .await;
@@ -1288,7 +1288,7 @@ where
 
         self.drain();
 
-        // Take the port out of CtlCore (CTL-MGMT stays at 1000000)
+        // Take the port out of CtlCore (CTL-MGMT stays at 921600)
         let port = self.take_port();
 
         // MGMT-NET is already at max_baud from boot.

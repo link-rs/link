@@ -6,7 +6,7 @@ use embassy_executor::Spawner;
 use embassy_stm32::{
     adc::{self, Adc, SampleTime},
     bind_interrupts,
-    gpio::{Level, Output, Speed},
+    gpio::{Flex, Level, Output, Pull, Speed},
     mode::Async,
     peripherals,
     rcc::{Mco, McoPrescaler, McoSource},
@@ -18,6 +18,51 @@ use embassy_time::{Delay, Duration, Ticker, Timer};
 use embedded_io_async::{ErrorType, Read, Write};
 use link::{mgmt::Board, uart_config::SetBaudRate, StackMonitor};
 use {defmt_rtt as _, panic_probe as _};
+
+/// Drives UI_RESET briefly, then releases PB3 to high impedance.
+struct UiResetPin(Flex<'static>);
+
+impl UiResetPin {
+    fn new(pin: embassy_stm32::Peri<'static, peripherals::PB3>) -> Self {
+        let mut pin = Self(Flex::new(pin));
+        pin.drive(Level::Low);
+        pin
+    }
+
+    fn drive(&mut self, level: Level) {
+        // Load the requested level before enabling the output to avoid glitches.
+        self.0.set_level(level);
+        self.0.set_as_output(Speed::Low);
+        self.0.set_as_input(Pull::None);
+    }
+}
+
+impl embedded_hal::digital::ErrorType for UiResetPin {
+    type Error = core::convert::Infallible;
+}
+
+impl embedded_hal::digital::OutputPin for UiResetPin {
+    fn set_low(&mut self) -> Result<(), Self::Error> {
+        self.drive(Level::Low);
+        Ok(())
+    }
+
+    fn set_high(&mut self) -> Result<(), Self::Error> {
+        self.drive(Level::High);
+        Ok(())
+    }
+}
+
+impl embedded_hal::digital::StatefulOutputPin for UiResetPin {
+    // The output latch retains the last driven level while the pin is high-Z.
+    fn is_set_high(&mut self) -> Result<bool, Self::Error> {
+        Ok(self.0.is_set_high())
+    }
+
+    fn is_set_low(&mut self) -> Result<bool, Self::Error> {
+        Ok(self.0.is_set_low())
+    }
+}
 
 #[derive(Copy, Clone)]
 struct NoopOutputPin;
@@ -272,7 +317,7 @@ fn setup_common(
     UartRxWrapper<'static>,
     UartTxWrapper<'static>,
     UartRxWrapper<'static>,
-    link::mgmt::UiResetPins<Output<'static>, Output<'static>, Output<'static>>,
+    link::mgmt::UiResetPins<Output<'static>, Output<'static>, UiResetPin>,
 ) {
     // MCO on PA8: Output 12 MHz clock for UI chip
     let mco = Mco::new(mco, pa8, McoSource::PLL, McoPrescaler::DIV2);
@@ -306,7 +351,7 @@ fn setup_common(
     // UI reset pins (directly under MGMT control)
     let ui_boot0 = Output::new(pa15, Level::Low, Speed::Low);
     let ui_boot1 = Output::new(pb8, Level::High, Speed::Low);
-    let ui_rst = Output::new(pb3, Level::Low, Speed::Low);
+    let ui_rst = UiResetPin::new(pb3);
     let ui_reset_pins = link::mgmt::UiResetPins::new(ui_boot0, ui_boot1, ui_rst);
 
     (

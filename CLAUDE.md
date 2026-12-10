@@ -103,9 +103,9 @@ Note: Each CTL invocation resets the device via DTR. For persistent in-memory st
 
 | Link        | Baud Rate | Parity | Notes                              |
 |-------------|-----------|--------|------------------------------------|
-| CTL -- MGMT | 1000000   | Even   | DTR controls MGMT reset            |
-| MGMT -- UI  | 1000000   | Even   | Switchable to 115200 for flashing  |
-| MGMT -- NET | 1000000   | None   | ESP32 bootloader compatibility     |
+| CTL -- MGMT | 921600    | Even   | DTR controls MGMT reset            |
+| MGMT -- UI  | 921600    | Even   | Switchable to 115200 for flashing  |
+| MGMT -- NET | 921600    | None   | ESP32 bootloader compatibility     |
 | UI -- NET   | 1000000   | Even   | Direct audio link                  |
 
 ## Testing

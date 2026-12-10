@@ -123,9 +123,9 @@ the sum of all part lengths.
 
 | Link        | Baud Rate | Parity | Stop Bits | Flow Control |
 |-------------|-----------|--------|-----------|--------------|
-| CTL -- MGMT | 1000000   | Even   | 1         | None         |
-| MGMT -- UI  | 1000000   | Even   | 1         | None         |
-| MGMT -- NET | 1000000   | None   | 1         | None         |
+| CTL -- MGMT | 921600    | Even   | 1         | None         |
+| MGMT -- UI  | 921600    | Even   | 1         | None         |
+| MGMT -- NET | 921600    | None   | 1         | None         |
 | UI -- NET   | 1000000   | Even   | 1         | None         |
 
 The MGMT--UI baud rate is configurable at runtime via `SetUiBaudRate`.
@@ -460,11 +460,12 @@ Response: Ack
 
 ### 8.4 NetLoopbackMode (u8) -- NET Chip
 
-| Value | Name | Description                                                 |
-|-------|------|-------------------------------------------------------------|
-| 0     | Off  | Normal operation; audio to MoQ relay, filter self-echo      |
-| 1     | Raw  | Local bypass; audio from UI sent directly back to UI        |
-| 2     | Moq  | Audio to MoQ relay, do NOT filter self-echo (hear own voice)|
+| Value | Name      | Description                                                 |
+|-------|-----------|-------------------------------------------------------------|
+| 0     | Off       | Normal operation; audio to MoQ relay, filter self-echo        |
+| 1     | Raw       | Local bypass; audio from UI sent directly back to UI          |
+| 2     | Middleman | Middleman loopback                                          |
+| 3     | Moq       | Audio to MoQ relay, do NOT filter self-echo (hear own voice)   |
 
 ### 8.5 Pin (u8) -- Pin Identifiers
 

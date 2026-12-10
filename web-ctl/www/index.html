@@ -1267,7 +1267,8 @@
                                 <option value="" disabled selected>-- click Read --</option>
                                 <option value="0">Off</option>
                                 <option value="1">Raw</option>
-                                <option value="2">MoQ</option>
+                                <option value="2">Middleman</option>
+                                <option value="3">MoQ</option>
                             </select>
                             <button class="btn-secondary" id="getNetLoopbackBtn">Read</button>
                             <button class="btn-primary" id="setNetLoopbackBtn">Set</button>
@@ -1630,8 +1631,8 @@
                     log('Disconnected from device', 'info');
                 } else {
                     hideConnectionError(); // Clear any previous error messages
-                    await controller.connect(1000000);
-                    log('Serial port opened at 1000000 baud', 'info');
+                    await controller.connect(921600);
+                    log('Serial port opened at 921600 baud', 'info');
 
                     // Show UI immediately after connection
                     updateStatus(true);
@@ -2621,7 +2622,7 @@
         document.getElementById('getNetLoopbackBtn').addEventListener('click', async () => {
             try {
                 const mode = await controller.get_net_loopback_mode();
-                const modeMap = { 'off': '0', 'raw': '1', 'moq': '2' };
+                const modeMap = { 'off': '0', 'raw': '1', 'middleman': '2', 'moq': '3' };
                 document.getElementById('netLoopbackSelect').value = modeMap[mode] || '0';
                 log(`NET loopback mode: ${mode}`, 'success');
             } catch (e) {

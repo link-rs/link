@@ -134,8 +134,10 @@ pub enum NetLoopbackMode {
     Off = 0,
     /// Local bypass - audio directly back to UI (no MoQ)
     Raw = 1,
+    /// Middleman loopback.
+    Middleman = 2,
     /// MoQ loopback - audio to MoQ, DON'T filter self-echo (hear own audio via relay)
-    Moq = 2,
+    Moq = 3,
 }
 
 impl core::fmt::Display for NetLoopbackMode {
@@ -143,6 +145,7 @@ impl core::fmt::Display for NetLoopbackMode {
         match self {
             NetLoopbackMode::Off => write!(f, "off"),
             NetLoopbackMode::Raw => write!(f, "raw"),
+            NetLoopbackMode::Middleman => write!(f, "middleman"),
             NetLoopbackMode::Moq => write!(f, "moq"),
         }
     }
@@ -324,7 +327,7 @@ pub enum CtlToNet {
     ClearWifiSsids,
     GetRelayUrl,
     SetRelayUrl,
-    /// Set loopback mode (1 byte: NetLoopbackMode - 0=Off, 1=Raw, 2=Moq)
+    /// Set loopback mode (1 byte: NetLoopbackMode - 0=Off, 1=Raw, 2=Middleman, 3=Moq)
     SetLoopback,
     /// Get loopback mode
     GetLoopback,
@@ -373,7 +376,7 @@ pub enum NetToCtl {
     RelayUrl,
     Ack,
     Error,
-    /// Loopback mode status (1 byte: NetLoopbackMode - 0=Off, 1=Raw, 2=Moq)
+    /// Loopback mode status (1 byte: NetLoopbackMode - 0=Off, 1=Raw, 2=Middleman, 3=Moq)
     Loopback,
     /// Logs enabled state (1 byte: 0=disabled, 1=enabled)
     LogsEnabled,

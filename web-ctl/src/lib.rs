@@ -387,7 +387,7 @@ impl LinkController {
     }
 
     /// Get NET chip loopback mode as string.
-    /// Returns: "off", "raw", or "moq"
+    /// Returns: "off", "raw", "middleman", or "moq"
     #[wasm_bindgen]
     pub async fn get_net_loopback_mode(&mut self) -> Result<String, JsValue> {
         let core = self.core_mut()?;
@@ -396,17 +396,18 @@ impl LinkController {
     }
 
     /// Set NET chip loopback mode.
-    /// Modes: 0=off, 1=raw, 2=moq
+    /// Modes: 0=off, 1=raw, 2=middleman, 3=moq
     #[wasm_bindgen]
     pub async fn set_net_loopback_mode(&mut self, mode: u8) -> Result<(), JsValue> {
-        if mode > 2 {
-            return Err(JsValue::from_str("Invalid loopback mode (0-2)"));
+        if mode > 3 {
+            return Err(JsValue::from_str("Invalid loopback mode (0-3)"));
         }
 
         let loopback_mode = match mode {
             0 => NetLoopbackMode::Off,
             1 => NetLoopbackMode::Raw,
-            2 => NetLoopbackMode::Moq,
+            2 => NetLoopbackMode::Middleman,
+            3 => NetLoopbackMode::Moq,
             _ => unreachable!(),
         };
 

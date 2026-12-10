@@ -409,6 +409,8 @@ enum NetLoopbackAction {
     Off,
     /// Local bypass - audio directly back to UI (no MoQ)
     Raw,
+    /// Middleman loopback
+    Middleman,
     /// MoQ loopback - audio to MoQ, hear own audio via relay
     Moq,
 }
