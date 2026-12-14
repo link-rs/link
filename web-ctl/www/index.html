@@ -1631,8 +1631,8 @@
                     log('Disconnected from device', 'info');
                 } else {
                     hideConnectionError(); // Clear any previous error messages
-                    await controller.connect(921600);
-                    log('Serial port opened at 921600 baud', 'info');
+                    await controller.connect(1000000);
+                    log('Serial port opened at 1000000 baud', 'info');
 
                     // Show UI immediately after connection
                     updateStatus(true);

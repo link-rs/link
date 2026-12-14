@@ -123,9 +123,9 @@ the sum of all part lengths.
 
 | Link        | Baud Rate | Parity | Stop Bits | Flow Control |
 |-------------|-----------|--------|-----------|--------------|
-| CTL -- MGMT | 921600    | Even   | 1         | None         |
-| MGMT -- UI  | 921600    | Even   | 1         | None         |
-| MGMT -- NET | 921600    | None   | 1         | None         |
+| CTL -- MGMT | 1000000   | Even   | 1         | None         |
+| MGMT -- UI  | 1000000   | Even   | 1         | None         |
+| MGMT -- NET | 1000000   | None   | 1         | None         |
 | UI -- NET   | 1000000   | Even   | 1         | None         |
 
 The MGMT--UI baud rate is configurable at runtime via `SetUiBaudRate`.

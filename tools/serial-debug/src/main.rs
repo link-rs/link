@@ -19,7 +19,7 @@ struct Cli {
     port: String,
 
     /// Baud rate
-    #[arg(short, long, default_value = "921600")]
+    #[arg(short, long, default_value = "1000000")]
     baud: u32,
 }
 

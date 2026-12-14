@@ -33,36 +33,32 @@ pub const STM32_BOOTLOADER: Config = Config {
     stop_bits: StopBits::One,
 };
 
-/// High-speed config: 921600 baud, even parity, 1 stop bit.
-/// Used for normal CTL-MGMT and MGMT-UI communication.
+/// High-speed config: 1000000 baud, even parity, 1 stop bit.
+/// Used for all normal inter-chip communication.
 pub const HIGH_SPEED: Config = Config {
-    baudrate: 921600,
+    baudrate: 1000000,
     parity: Parity::Even,
     stop_bits: StopBits::One,
 };
 
-/// CTL-MGMT link: 921600 baud, even parity, 1 stop bit.
+/// CTL-MGMT link: 1000000 baud, even parity, 1 stop bit.
 /// For bootloader flashing, use STM32_BOOTLOADER (115200 baud, even parity).
 pub const CTL_MGMT: Config = HIGH_SPEED;
 
-/// MGMT-UI link: 921600 baud, even parity, 1 stop bit.
+/// MGMT-UI link: 1000000 baud, even parity, 1 stop bit.
 /// For bootloader flashing, use STM32_BOOTLOADER (115200 baud, even parity).
 pub const MGMT_UI: Config = HIGH_SPEED;
 
-/// MGMT-NET link: 921600 baud, no parity, 1 stop bit.
+/// MGMT-NET link: 1000000 baud, no parity, 1 stop bit.
 /// Uses no parity to match ESP32 bootloader and user firmware.
 pub const MGMT_NET: Config = Config {
-    baudrate: 921600,
+    baudrate: 1000000,
     parity: Parity::None,
     stop_bits: StopBits::One,
 };
 
 /// UI-NET link: 1000000 baud, even parity, 1 stop bit.
-pub const UI_NET: Config = Config {
-    baudrate: 1000000,
-    parity: Parity::Even,
-    stop_bits: StopBits::One,
-};
+pub const UI_NET: Config = HIGH_SPEED;
 
 /// Trait for types that can have their baud rate changed at runtime.
 ///
