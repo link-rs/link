@@ -470,7 +470,7 @@ async fn run_ev17(p: embassy_stm32::Peripherals) -> ! {
         Stm32Board,
         monitor,
     )
-        .await;
+    .await;
 }
 
 async fn run_ev19(p: embassy_stm32::Peripherals) -> ! {
@@ -530,9 +530,8 @@ async fn run_ev19(p: embassy_stm32::Peripherals) -> ! {
         Stm32Board,
         monitor,
     )
-        .await;
+    .await;
 }
-
 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
