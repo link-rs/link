@@ -470,8 +470,69 @@ async fn run_ev17(p: embassy_stm32::Peripherals) -> ! {
         Stm32Board,
         monitor,
     )
-    .await;
+        .await;
 }
+
+async fn run_ev19(p: embassy_stm32::Peripherals) -> ! {
+    let (_mco, to_ctl, from_ctl, to_ui, from_ui, to_net, from_net, ui_reset_pins) = setup_common(
+        p.MCO, p.PA8, p.USART1, p.USART2, p.USART3, p.PA9, p.PA10, p.PA2, p.PA3, p.PB10, p.PB11,
+        p.DMA1_CH2, p.DMA1_CH3, p.DMA1_CH4, p.DMA1_CH5, p.DMA1_CH6, p.DMA1_CH7, p.PA15, p.PB3,
+        p.PB8,
+    );
+
+    // EV19 board updates:
+    // TODO
+
+    let mut adc = Adc::new(p.ADC1, Irqs);
+    // Long acquisition time for the 6k divider source impedance and internal reference.
+    adc.set_sample_time(SampleTime::CYCLES239_5);
+    let vref = adc.enable_vref();
+    let monitor = AdcMonitor {
+        adc,
+        battery_pin: p.PB0,
+        cc1_pin: p.PA6,
+        cc2_pin: p.PA7,
+        vref,
+        ticker: None,
+        ticks_until_battery: 0,
+        usb: link::mgmt::monitor::UsbCcDetector::default(),
+        pending_report: None,
+        battery_after_detach: false,
+    };
+
+    // EV19 LED A: R=PB5, G=PB4, B=PB1
+    let led_a = (
+        Output::new(p.PB5, Level::Low, Speed::Low),
+        Output::new(p.PB4, Level::Low, Speed::Low),
+        Output::new(p.PB1, Level::Low, Speed::Low),
+    );
+
+    // LED B no longer exists on EV19
+    let led_b = (NoopOutputPin, NoopOutputPin, NoopOutputPin);
+
+    // EV19 NET reset: BOOT=PB6, RST=PC13
+    let net_boot = Output::new(p.PB6, Level::High, Speed::Low);
+    let net_rst = Output::new(p.PC13, Level::Low, Speed::Low);
+    let net_reset_pins = link::mgmt::NetResetPins::new(net_boot, net_rst);
+
+    link::mgmt::run(
+        to_ctl,
+        from_ctl,
+        to_ui,
+        from_ui,
+        to_net,
+        from_net,
+        led_a,
+        led_b,
+        ui_reset_pins,
+        net_reset_pins,
+        Delay,
+        Stm32Board,
+        monitor,
+    )
+        .await;
+}
+
 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
@@ -511,6 +572,7 @@ async fn main(_spawner: Spawner) {
     match Stm32Board.board_version() {
         16 => run_ev16(p).await,
         17 => run_ev17(p).await,
+        19 => run_ev19(p).await,
         _ => loop {},
     }
 }
