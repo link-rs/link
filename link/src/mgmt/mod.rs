@@ -6,7 +6,8 @@ pub mod monitor;
 use crate::info;
 use crate::shared::{
     Color, CtlToMgmt, CtlToNet, CtlToUi, Led, MgmtToCtl, ReadTlv, StackMonitor, Tlv, Value,
-    WriteTlv, uart_config::SetBaudRate,
+    WriteTlv,
+    uart_config::{SetBaudRate, mgmt_ui_parity},
 };
 use embedded_hal::digital::{OutputPin, StatefulOutputPin};
 use embedded_hal_async::delay::DelayNs;
@@ -248,7 +249,9 @@ where
             let pending = ui_rx_pending_baud.load(Ordering::SeqCst);
             if pending != 0 {
                 ui_rx_pending_baud.store(0, Ordering::SeqCst);
-                from_ui.set_baud_rate(pending).await;
+                from_ui
+                    .set_baud_rate(pending, mgmt_ui_parity(pending))
+                    .await;
             }
 
             buffer.resize(buffer.capacity(), 0).unwrap();
@@ -486,8 +489,10 @@ where
             let _ = to_ui.flush().await;
             // Send ACK before changing baud rate
             to_ctl.must_write_tlv(MgmtToCtl::Ack, &[]).await;
-            // Change UI TX baud rate (RX will be changed by caller)
-            to_ui.set_baud_rate(baud_rate).await;
+            // Change UI TX baud rate and matching parity (RX will be changed by caller)
+            to_ui
+                .set_baud_rate(baud_rate, mgmt_ui_parity(baud_rate))
+                .await;
             BaudRateChange::Ui(baud_rate)
         }
         CtlToMgmt::GetStackInfo => {
@@ -526,5 +531,70 @@ where
             to_ctl.must_write_tlv(MgmtToCtl::Ack, &[]).await;
             BaudRateChange::None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::NoOpBoard;
+    use crate::shared::mocks::{MockAsyncDelay, MockPin, async_async_channel, mock_led_pins};
+    use crate::shared::uart_config::{MGMT_UI, Parity, STM32_BOOTLOADER};
+
+    #[tokio::test]
+    async fn ui_uart_uses_even_parity_only_at_bootloader_baud_rate() {
+        let ((mut ctl_rx, mut ctl_tx), (mgmt_rx, mgmt_tx)) = async_async_channel();
+        let ((_ui_rx, mut ui_tx), (mgmt_ui_rx, mgmt_ui_tx)) = async_async_channel();
+        let ((_net_rx, _net_tx), (mgmt_net_rx, mgmt_net_tx)) = async_async_channel();
+        let rx_settings = mgmt_ui_rx.track_uart_settings();
+        let tx_settings = mgmt_ui_tx.track_uart_settings();
+
+        let task = run(
+            mgmt_tx,
+            mgmt_rx,
+            mgmt_ui_tx,
+            mgmt_ui_rx,
+            mgmt_net_tx,
+            mgmt_net_rx,
+            mock_led_pins(),
+            mock_led_pins(),
+            UiResetPins::new(MockPin::new(), MockPin::new(), MockPin::new()),
+            NetResetPins::new(MockPin::new(), MockPin::new()),
+            MockAsyncDelay,
+            NoOpBoard,
+            (),
+        );
+
+        let test = async {
+            for baud in [STM32_BOOTLOADER.baudrate, MGMT_UI.baudrate] {
+                ctl_tx
+                    .write_tlv(CtlToMgmt::SetUiBaudRate, &baud.to_le_bytes())
+                    .await
+                    .unwrap();
+                let ack: Tlv<MgmtToCtl> = ctl_rx.read_tlv().await.unwrap().unwrap();
+                assert_eq!(ack.tlv_type, MgmtToCtl::Ack);
+
+                // RX settings are applied once the read in progress completes.
+                // A ping in between makes sure MGMT has finished the change.
+                ctl_tx.write_tlv(CtlToMgmt::Ping, &[]).await.unwrap();
+                let pong: Tlv<MgmtToCtl> = ctl_rx.read_tlv().await.unwrap().unwrap();
+                assert_eq!(pong.tlv_type, MgmtToCtl::Pong);
+                for _ in 0..2 {
+                    ui_tx.write_all(&[0x79]).await.unwrap();
+                    let data: Tlv<MgmtToCtl> = ctl_rx.read_tlv().await.unwrap().unwrap();
+                    assert_eq!(data.tlv_type, MgmtToCtl::FromUi);
+                }
+            }
+        };
+
+        tokio::select! {
+            _ = task => unreachable!(),
+            _ = test => {}
+            _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => panic!("timed out"),
+        }
+
+        let expected = [(115200, Parity::Even), (1000000, Parity::None)];
+        assert_eq!(*tx_settings.lock().unwrap(), expected);
+        assert_eq!(*rx_settings.lock().unwrap(), expected);
     }
 }

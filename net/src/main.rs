@@ -19,6 +19,7 @@ use esp_idf_svc::{
     nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault},
 };
 use link::{
+    decode_header_bytes, encode_header_bytes,
     net::{JitterBuffer, JitterState, WifiSsid, MAX_RELAY_URL_LEN, MAX_WIFI_SSIDS},
     uart_config, ChannelId, Color, CtlToNet, NetLoopbackMode, NetToCtl, NetToUi, UiToNet,
     HEADER_SIZE, MAX_VALUE_SIZE, SYNC_WORD,
@@ -1390,8 +1391,8 @@ fn try_read_tlv(
             return None;
         }
 
-        let msg_type = u16::from_le_bytes([buf[4], buf[5]]);
-        let length = u32::from_le_bytes([buf[6], buf[7], buf[8], buf[9]]) as usize;
+        let (msg_type, length) =
+            decode_header_bytes(&[buf[4], buf[5], buf[6], buf[7], buf[8], buf[9]]);
 
         if length > MAX_VALUE_SIZE {
             buf.copy_within(4..*pos, 0);
@@ -1423,8 +1424,7 @@ fn write_tlv<T: Into<u16>>(uart: &UartDriver, msg_type: T, value: &[u8]) {
     let mut buf = vec![0u8; total_len];
 
     buf[0..4].copy_from_slice(&SYNC_WORD);
-    buf[4..6].copy_from_slice(&msg_type.to_le_bytes());
-    buf[6..10].copy_from_slice(&(value.len() as u32).to_le_bytes());
+    buf[4..10].copy_from_slice(&encode_header_bytes(msg_type, value.len()));
     if !value.is_empty() {
         buf[10..].copy_from_slice(value);
     }

@@ -13,7 +13,10 @@ use crate::shared::chip_config::stm32::f405::{FLASH_BASE, SECTOR_SIZES, VERIFY_C
 use crate::shared::chip_config::tlv::PADDING_BYTES;
 use crate::shared::tlv::buffer;
 use crate::shared::uart_config;
-use crate::shared::{CtlToMgmt, HEADER_SIZE, MAX_VALUE_SIZE, MgmtToCtl, SYNC_WORD};
+use crate::shared::{
+    CtlToMgmt, HEADER_SIZE, MAX_VALUE_SIZE, MgmtToCtl, SYNC_WORD, decode_header_bytes,
+    encode_header_bytes,
+};
 use espflash::connection::{ClearBufferType, SerialInterface, SerialPortError};
 use std::io::{Error as IoError, ErrorKind};
 use std::time::Duration;
@@ -191,8 +194,7 @@ impl<P: CtlPort<Error = std::io::Error>> CtlPort for TunnelPort<'_, P> {
             let _ = temp_buf.extend_from_slice(&header);
 
             // Parse header to get length
-            let raw_type = u16::from_le_bytes([header[0], header[1]]);
-            let length = u32::from_le_bytes([header[2], header[3], header[4], header[5]]) as usize;
+            let (raw_type, length) = decode_header_bytes(&header);
 
             if length > MAX_VALUE_SIZE {
                 return Err(IoError::new(ErrorKind::InvalidData, "TLV too long"));
@@ -236,8 +238,7 @@ impl<P: CtlPort<Error = std::io::Error>> CtlPort for TunnelPort<'_, P> {
         // Build complete packet to send atomically
         let mut packet = heapless::Vec::<u8, { SYNC_WORD.len() + 2 + 4 + MAX_VALUE_SIZE }>::new();
         let _ = packet.extend_from_slice(&SYNC_WORD);
-        let _ = packet.extend_from_slice(&tlv_type.to_le_bytes());
-        let _ = packet.extend_from_slice(&(buf.len() as u32).to_le_bytes());
+        let _ = packet.extend_from_slice(&encode_header_bytes(tlv_type, buf.len()));
         let _ = packet.extend_from_slice(buf);
 
         self.port.write_all(&packet).await
@@ -443,8 +444,7 @@ impl<P: CtlPort<Error = std::io::Error>, D: AsyncDelay> TunnelSerialInterface<P,
         // Build complete packet to send atomically
         let mut packet = heapless::Vec::<u8, { SYNC_WORD.len() + 2 + 4 + MAX_VALUE_SIZE }>::new();
         let _ = packet.extend_from_slice(&SYNC_WORD);
-        let _ = packet.extend_from_slice(&tlv_type.to_le_bytes());
-        let _ = packet.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        let _ = packet.extend_from_slice(&encode_header_bytes(tlv_type, data.len()));
         let _ = packet.extend_from_slice(data);
 
         self.port.write_all(&packet).await
@@ -461,8 +461,7 @@ impl<P: CtlPort<Error = std::io::Error>, D: AsyncDelay> TunnelSerialInterface<P,
         // Build complete packet
         let mut packet = heapless::Vec::<u8, { SYNC_WORD.len() + 2 + 4 + MAX_VALUE_SIZE }>::new();
         let _ = packet.extend_from_slice(&SYNC_WORD);
-        let _ = packet.extend_from_slice(&tlv_type.to_le_bytes());
-        let _ = packet.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        let _ = packet.extend_from_slice(&encode_header_bytes(tlv_type, value.len()));
         let _ = packet.extend_from_slice(value);
 
         self.port.write_all(&packet).await?;

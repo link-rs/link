@@ -124,7 +124,7 @@ the sum of all part lengths.
 | Link        | Baud Rate | Parity | Stop Bits | Flow Control |
 |-------------|-----------|--------|-----------|--------------|
 | CTL -- MGMT | 1000000   | Even   | 1         | None         |
-| MGMT -- UI  | 1000000   | Even   | 1         | None         |
+| MGMT -- UI  | 1000000   | None   | 1         | None         |
 | MGMT -- NET | 1000000   | None   | 1         | None         |
 | UI -- NET   | 1000000   | Even   | 1         | None         |
 
@@ -132,11 +132,11 @@ The MGMT--UI baud rate is configurable at runtime via `SetUiBaudRate`.
 For STM32 bootloader flashing, the MGMT--UI link is temporarily switched
 to 115200/8E1 (the STM32 bootloader's fixed configuration).
 
-The CTL--MGMT and MGMT--UI links use even parity for compatibility with
-the STM32 bootloader (115200/8E1), allowing the same physical connection
-to be used for both TLV communication and bootloader flashing. The
-MGMT--NET link uses no parity to match the ESP32 bootloader and user
-firmware.
+The CTL--MGMT link uses even parity for compatibility with the STM32
+bootloader (115200/8E1), allowing the same physical connection to be used
+for both TLV communication and bootloader flashing. The MGMT--UI link uses
+no parity for TLV communication. The MGMT--NET link uses no parity to match
+the ESP32 bootloader and user firmware.
 
 ## 6. Message Types
 
@@ -158,8 +158,8 @@ compensate for analog supply variation. The percentage is calculated directly
 from PB0 voltage: `round((Vpb0_mV - 2220) / 3)`, clamped to 0–100, without
 scaling back to battery voltage. In particular, 2.22 V → 0%, 2.37 V → 50%,
 and 2.52 V → 100% (corresponding to battery voltages of 3.7 V, 3.95 V, and 4.2 V).
-Like the current implementation's other TLVs, this frame uses a little-endian
-type and length: `4C 49 4E 4B 3B 00 01 00 00 00 PP`, where `PP` is the percentage.
+Like all TLVs, this frame uses a big-endian
+type and length: `4C 49 4E 4B 00 3B 00 00 00 01 PP`, where `PP` is the percentage.
 
 ### MGMT-originated USB reports (CtlToUi::UsbConnected)
 
@@ -194,7 +194,7 @@ suppressed during UI reset/bootloader operation and refreshed every 5 seconds
 so UI can recover the current state after restarting. EV16 retains its PA6/PA7
 LED outputs and sends no USB reports.
 
-Example connected frame: `4C 49 4E 4B 3C 00 01 00 00 00 01`.
+Example connected frame: `4C 49 4E 4B 00 3C 00 00 00 01 01`.
 
 Each communication direction has its own type enumeration. Types are assigned
 as `u16` values using the base offsets below, with sequential numbering from
@@ -407,7 +407,8 @@ encryption. Stored in UI chip EEPROM.
 
 `SetUiBaudRate` changes the MGMT--UI link unilaterally (MGMT changes both
 TX and RX). Used during UI chip flashing to switch to STM32 bootloader
-speed (115200) and back.
+speed (115200) and back. MGMT also selects the parity from the baud rate:
+even at 115200, as the bootloader requires, and none at any other rate.
 
 ### 7.10 Pin Control (SetPin)
 

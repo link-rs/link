@@ -25,7 +25,7 @@ pub use shared::{Color, InvertedPin, Led, MAX_VALUE_SIZE};
 
 // Re-export TLV constants for sync implementations (ctl, net)
 #[cfg(any(feature = "ctl", feature = "net"))]
-pub use shared::{HEADER_SIZE, SYNC_WORD};
+pub use shared::{HEADER_SIZE, SYNC_WORD, decode_header_bytes, encode_header_bytes};
 
 // Re-export uart_config module for chip firmware
 pub use shared::uart_config;

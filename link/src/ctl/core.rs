@@ -14,7 +14,7 @@ use crate::shared::tlv::{buffer, tunnel};
 use crate::shared::{
     AdjDirection, CtlToMgmt, CtlToNet, CtlToUi, HEADER_SIZE, MAX_VALUE_SIZE, MgmtToCtl,
     NetLoopbackMode, NetToCtl, SYNC_WORD, StackInfo, Tlv, UiAudioReceivedPath, UiLoopbackMode,
-    UiToCtl, WifiSsid,
+    UiToCtl, WifiSsid, encode_header_bytes,
 };
 
 use super::port::CtlPort;
@@ -278,8 +278,7 @@ impl<P: CtlPort> CtlCore<P> {
         let total_len = SYNC_WORD.len() + HEADER_SIZE + value.len();
         let mut buf = Vec::new();
         let _ = buf.extend_from_slice(&SYNC_WORD);
-        let _ = buf.extend_from_slice(&type_val.to_le_bytes());
-        let _ = buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        let _ = buf.extend_from_slice(&encode_header_bytes(type_val, value.len()));
         let _ = buf.extend_from_slice(value);
 
         debug_assert_eq!(buf.len(), total_len);

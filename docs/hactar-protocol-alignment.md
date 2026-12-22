@@ -112,12 +112,12 @@ All protocol values and data formats are now aligned between Link and hactar.
 All communication uses TLV (Type-Length-Value) framing:
 
 ```
-[SYNC: 4 bytes "LINK"][TYPE: 2 bytes LE][LENGTH: 4 bytes LE][VALUE: LENGTH bytes]
+[SYNC: 4 bytes "LINK"][TYPE: 2 bytes BE][LENGTH: 4 bytes BE][VALUE: LENGTH bytes]
 ```
 
 - **Sync word**: `0x4C 0x49 0x4E 0x4B` ("LINK" in ASCII)
-- **Type**: Little-endian u16
-- **Length**: Little-endian u32
+- **Type**: Big-endian u16
+- **Length**: Big-endian u32
 - **Value**: Variable-length payload
 
 ---
