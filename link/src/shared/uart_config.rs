@@ -45,9 +45,13 @@ pub const HIGH_SPEED: Config = Config {
 /// For bootloader flashing, use STM32_BOOTLOADER (115200 baud, even parity).
 pub const CTL_MGMT: Config = HIGH_SPEED;
 
-/// MGMT-UI link: 1000000 baud, even parity, 1 stop bit.
+/// MGMT-UI link: 1000000 baud, no parity, 1 stop bit.
 /// For bootloader flashing, use STM32_BOOTLOADER (115200 baud, even parity).
-pub const MGMT_UI: Config = HIGH_SPEED;
+pub const MGMT_UI: Config  = Config {
+    baudrate: 1000000,
+    parity: Parity::None,
+    stop_bits: StopBits::One,
+};
 
 /// MGMT-NET link: 1000000 baud, no parity, 1 stop bit.
 /// Uses no parity to match ESP32 bootloader and user firmware.
