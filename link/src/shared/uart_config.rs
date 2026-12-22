@@ -47,7 +47,7 @@ pub const CTL_MGMT: Config = HIGH_SPEED;
 
 /// MGMT-UI link: 1000000 baud, no parity, 1 stop bit.
 /// For bootloader flashing, use STM32_BOOTLOADER (115200 baud, even parity).
-pub const MGMT_UI: Config  = Config {
+pub const MGMT_UI: Config = Config {
     baudrate: 1000000,
     parity: Parity::None,
     stop_bits: StopBits::One,
