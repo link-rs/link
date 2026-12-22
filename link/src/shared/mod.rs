@@ -57,7 +57,7 @@ pub use protocol::*;
 pub use tlv::{MAX_VALUE_SIZE, Tlv};
 // Sync TLV constants - used by ctl and net (bare-metal firmware uses async traits)
 #[cfg(any(feature = "ctl", feature = "net"))]
-pub use tlv::{HEADER_SIZE, SYNC_WORD};
+pub use tlv::{HEADER_SIZE, SYNC_WORD, decode_header_bytes, encode_header_bytes};
 // Async TLV traits and types - for firmware modules
 #[cfg(any(feature = "mgmt", feature = "net", feature = "ui"))]
 #[allow(unused_imports)] // Re-exported for public API

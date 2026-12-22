@@ -53,6 +53,19 @@ pub const MGMT_UI: Config = Config {
     stop_bits: StopBits::One,
 };
 
+/// Parity for the MGMT-UI link at a given baud rate.
+///
+/// The STM32 bootloader requires even parity, and its baud rate is only ever
+/// used on this link while flashing. Every other rate is normal traffic.
+#[cfg(feature = "mgmt")]
+pub fn mgmt_ui_parity(baud_rate: u32) -> Parity {
+    if baud_rate == STM32_BOOTLOADER.baudrate {
+        STM32_BOOTLOADER.parity
+    } else {
+        MGMT_UI.parity
+    }
+}
+
 /// MGMT-NET link: 1000000 baud, no parity, 1 stop bit.
 /// Uses no parity to match ESP32 bootloader and user firmware.
 pub const MGMT_NET: Config = Config {
@@ -64,17 +77,17 @@ pub const MGMT_NET: Config = Config {
 /// UI-NET link: 1000000 baud, even parity, 1 stop bit.
 pub const UI_NET: Config = HIGH_SPEED;
 
-/// Trait for types that can have their baud rate changed at runtime.
+/// Trait for types that can have their baud rate and parity changed at runtime.
 ///
-/// This is used by the MGMT firmware to change UART baud rates on demand.
+/// This is used by the MGMT firmware to change UART settings on demand.
 /// Implementations should ensure any pending writes are flushed before
 /// the baud rate change takes effect.
 #[cfg(feature = "mgmt")]
 #[allow(async_fn_in_trait)]
 pub trait SetBaudRate {
-    /// Set the baud rate for this UART connection.
+    /// Set the baud rate and parity for this UART connection.
     ///
     /// This should update both TX and RX sides of the connection.
     /// Implementations should flush any pending data before changing the rate.
-    async fn set_baud_rate(&mut self, baud_rate: u32);
+    async fn set_baud_rate(&mut self, baud_rate: u32, parity: Parity);
 }

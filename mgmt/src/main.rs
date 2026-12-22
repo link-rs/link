@@ -8,6 +8,13 @@ use embassy_stm32::{
     bind_interrupts,
     gpio::{Flex, Level, Output, Pull, Speed},
     mode::Async,
+    pac::{
+        self,
+        usart::{
+            vals::{Ps, M0},
+            Usart,
+        },
+    },
     peripherals,
     rcc::{Mco, McoPrescaler, McoSource},
     time::Hertz,
@@ -237,8 +244,29 @@ fn uart_config_to_stm32(cfg: link::uart_config::Config) -> Config {
     config
 }
 
+/// Set the parity of a UART that may have a read in progress.
+///
+/// embassy's `set_config` rewrites all of CR1, which clears the idle interrupt
+/// that a waiting ring-buffered read depends on. `set_baudrate` keeps CR1, so
+/// use that and change only the parity bits here.
+fn set_parity(regs: Usart, parity: link::uart_config::Parity) {
+    let even = parity == link::uart_config::Parity::Even;
+    // The UART interrupt handler also modifies CR1.
+    cortex_m::interrupt::free(|_| {
+        // Word length and parity can only be written while the UART is disabled.
+        regs.cr1().modify(|w| w.set_ue(false));
+        regs.cr1().modify(|w| {
+            // The parity bit counts towards the word length.
+            w.set_m0(if even { M0::BIT9 } else { M0::BIT8 });
+            w.set_ps(Ps::EVEN);
+            w.set_pce(even);
+        });
+        regs.cr1().modify(|w| w.set_ue(true));
+    });
+}
+
 /// Wrapper around UartTx that implements SetBaudRate.
-struct UartTxWrapper<'d>(UartTx<'d, Async>);
+struct UartTxWrapper<'d>(UartTx<'d, Async>, Usart);
 
 impl<'d> ErrorType for UartTxWrapper<'d> {
     type Error = usart::Error;
@@ -256,13 +284,14 @@ impl<'d> Write for UartTxWrapper<'d> {
 }
 
 impl<'d> SetBaudRate for UartTxWrapper<'d> {
-    async fn set_baud_rate(&mut self, baud_rate: u32) {
+    async fn set_baud_rate(&mut self, baud_rate: u32, parity: link::uart_config::Parity) {
         let _ = self.0.set_baudrate(baud_rate);
+        set_parity(self.1, parity);
     }
 }
 
 /// Wrapper around RingBufferedUartRx that implements SetBaudRate.
-struct UartRxWrapper<'d>(RingBufferedUartRx<'d>);
+struct UartRxWrapper<'d>(RingBufferedUartRx<'d>, Usart);
 
 impl<'d> ErrorType for UartRxWrapper<'d> {
     type Error = usart::Error;
@@ -275,8 +304,9 @@ impl<'d> Read for UartRxWrapper<'d> {
 }
 
 impl<'d> SetBaudRate for UartRxWrapper<'d> {
-    async fn set_baud_rate(&mut self, baud_rate: u32) {
+    async fn set_baud_rate(&mut self, baud_rate: u32, parity: link::uart_config::Parity) {
         let _ = self.0.set_baudrate(baud_rate);
+        set_parity(self.1, parity);
     }
 }
 
@@ -333,20 +363,20 @@ fn setup_common(
     let (to_ctl, from_ctl) = Uart::new(usart1, pa10, pa9, Irqs, dma1_ch2, dma1_ch3, ctl_config)
         .unwrap()
         .split();
-    let to_ctl = UartTxWrapper(to_ctl);
-    let from_ctl = UartRxWrapper(from_ctl.into_ring_buffered(ctl_rx_buf));
+    let to_ctl = UartTxWrapper(to_ctl, pac::USART1);
+    let from_ctl = UartRxWrapper(from_ctl.into_ring_buffered(ctl_rx_buf), pac::USART1);
 
     let (to_ui, from_ui) = Uart::new(usart2, pa3, pa2, Irqs, dma1_ch4, dma1_ch5, ui_config)
         .unwrap()
         .split();
-    let to_ui = UartTxWrapper(to_ui);
-    let from_ui = UartRxWrapper(from_ui.into_ring_buffered(ui_rx_buf));
+    let to_ui = UartTxWrapper(to_ui, pac::USART2);
+    let from_ui = UartRxWrapper(from_ui.into_ring_buffered(ui_rx_buf), pac::USART2);
 
     let (to_net, from_net) = Uart::new(usart3, pb11, pb10, Irqs, dma1_ch7, dma1_ch6, net_config)
         .unwrap()
         .split();
-    let to_net = UartTxWrapper(to_net);
-    let from_net = UartRxWrapper(from_net.into_ring_buffered(net_rx_buf));
+    let to_net = UartTxWrapper(to_net, pac::USART3);
+    let from_net = UartRxWrapper(from_net.into_ring_buffered(net_rx_buf), pac::USART3);
 
     // UI reset pins (directly under MGMT control)
     let ui_boot0 = Output::new(pa15, Level::Low, Speed::Low);

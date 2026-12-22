@@ -623,14 +623,28 @@ impl std::io::Read for SyncReader {
     }
 }
 
+/// Baud rate and parity changes seen by a mock UART, in order.
+type UartSettingsLog =
+    std::sync::Arc<std::sync::Mutex<Vec<(u32, crate::shared::uart_config::Parity)>>>;
+
 /// Writer that implements `embedded_io_async::Write` for async firmware code.
 pub struct AsyncWriter {
     tx: mpsc::UnboundedSender<Vec<u8>>,
+    uart_settings: UartSettingsLog,
 }
 
 impl AsyncWriter {
     pub fn new(tx: mpsc::UnboundedSender<Vec<u8>>) -> Self {
-        Self { tx }
+        Self {
+            tx,
+            uart_settings: Default::default(),
+        }
+    }
+
+    /// Log of the UART settings applied to this end of the channel.
+    #[cfg(feature = "mgmt")]
+    pub fn track_uart_settings(&self) -> UartSettingsLog {
+        self.uart_settings.clone()
     }
 }
 
@@ -652,13 +666,16 @@ impl embedded_io_async::Write for AsyncWriter {
 
 #[cfg(feature = "mgmt")]
 impl crate::shared::uart_config::SetBaudRate for AsyncWriter {
-    async fn set_baud_rate(&mut self, _baud_rate: u32) {}
+    async fn set_baud_rate(&mut self, baud_rate: u32, parity: crate::shared::uart_config::Parity) {
+        self.uart_settings.lock().unwrap().push((baud_rate, parity));
+    }
 }
 
 /// Reader that implements `embedded_io_async::Read` for async firmware code.
 pub struct AsyncReader {
     rx: mpsc::UnboundedReceiver<Vec<u8>>,
     buffer: VecDeque<u8>,
+    uart_settings: UartSettingsLog,
 }
 
 impl AsyncReader {
@@ -666,7 +683,14 @@ impl AsyncReader {
         Self {
             rx,
             buffer: VecDeque::new(),
+            uart_settings: Default::default(),
         }
+    }
+
+    /// Log of the UART settings applied to this end of the channel.
+    #[cfg(feature = "mgmt")]
+    pub fn track_uart_settings(&self) -> UartSettingsLog {
+        self.uart_settings.clone()
     }
 }
 
@@ -695,7 +719,9 @@ impl embedded_io_async::Read for AsyncReader {
 
 #[cfg(feature = "mgmt")]
 impl crate::shared::uart_config::SetBaudRate for AsyncReader {
-    async fn set_baud_rate(&mut self, _baud_rate: u32) {}
+    async fn set_baud_rate(&mut self, baud_rate: u32, parity: crate::shared::uart_config::Parity) {
+        self.uart_settings.lock().unwrap().push((baud_rate, parity));
+    }
 }
 
 /// Create a bidirectional channel pair for connecting sync and async code.
