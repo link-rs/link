@@ -20,8 +20,37 @@ use tokio_serial::{SerialPortInfo, SerialPortType, SerialStream};
 pub type Core = CtlCore<TokioSerialPort>;
 
 /// Create a new Core from a TokioSerialPort.
-fn new_core(port: TokioSerialPort) -> Core {
-    CtlCore::new(port)
+fn new_core(port: TokioSerialPort, trace: bool) -> Core {
+    let mut core = CtlCore::new(port);
+    if trace {
+        core.set_frame_trace(Some(print_frame));
+    }
+    core
+}
+
+/// Format a received MGMT frame as its type, length, and hex payload.
+fn format_frame(tlv_type: u16, value: &[u8]) -> String {
+    let name = link::MgmtToCtl::try_from(tlv_type)
+        .map_or_else(|_| "Unknown".to_string(), |t| format!("{:?}", t));
+    format!(
+        "[TRACE] {} (0x{:04x}) len={} {}",
+        name,
+        tlv_type,
+        value.len(),
+        hex::encode(value)
+    )
+    .trim_end()
+    .to_string()
+}
+
+/// Print a received MGMT frame to stderr.
+fn print_frame(tlv_type: u16, value: &[u8]) {
+    // Commands like `monitor` put the terminal in raw mode, where a bare
+    // newline does not return the cursor to the start of the line.
+    let raw = std::io::IsTerminal::is_terminal(&std::io::stderr())
+        && crossterm::terminal::is_raw_mode_enabled().unwrap_or(false);
+    let newline = if raw { "\r\n" } else { "\n" };
+    eprint!("{}{}", format_frame(tlv_type, value), newline);
 }
 
 #[derive(Parser)]
@@ -43,6 +72,10 @@ struct Cli {
     /// Drain pending serial input before communicating with the device
     #[arg(long, default_value_t = false, action = clap::ArgAction::Set)]
     drain: bool,
+
+    /// Hex-dump every frame received from the MGMT chip to stderr
+    #[arg(long)]
+    trace: bool,
 
     /// Execute a command on a shared connection (repeat to run multiple commands)
     #[arg(long, value_name = "COMMAND", value_parser = parse_command)]
@@ -742,10 +775,16 @@ fn available_ports() -> Vec<SerialPortInfo> {
 
 /// Try to connect to a specific port and verify it's a Link device.
 /// Returns the Core if successful, None if connection failed or not a Link device.
-async fn try_connect(port_name: &str, baud: u32, reset: bool, drain: bool) -> Option<Core> {
+async fn try_connect(
+    port_name: &str,
+    baud: u32,
+    reset: bool,
+    drain: bool,
+    trace: bool,
+) -> Option<Core> {
     let stream = open_serial_port(port_name, baud, reset).ok()?;
     let port = TokioSerialPort::new(stream);
-    let mut core = new_core(port);
+    let mut core = new_core(port, trace);
 
     // Ensure MGMT chip is running (not held in reset by DTR)
     let delay_ms = |ms| tokio::time::sleep(Duration::from_millis(ms));
@@ -772,7 +811,12 @@ async fn try_connect(port_name: &str, baud: u32, reset: bool, drain: bool) -> Op
 }
 
 /// Find a Link device among available ports and return a connected Core.
-async fn find_link_device(baud: u32, reset: bool, drain: bool) -> Option<(Core, String)> {
+async fn find_link_device(
+    baud: u32,
+    reset: bool,
+    drain: bool,
+    trace: bool,
+) -> Option<(Core, String)> {
     let all_ports: Vec<_> = available_ports().into_iter().map(|p| p.port_name).collect();
 
     if all_ports.is_empty() {
@@ -782,7 +826,7 @@ async fn find_link_device(baud: u32, reset: bool, drain: bool) -> Option<(Core, 
     println!("Scanning for Link devices...");
 
     for port_name in &all_ports {
-        if let Some(mut core) = try_connect(port_name, baud, reset, drain).await {
+        if let Some(mut core) = try_connect(port_name, baud, reset, drain, trace).await {
             println!("Found Link device on {}", port_name);
 
             // Wait for MGMT to be fully ready for tunneling
@@ -800,7 +844,7 @@ async fn find_link_device(baud: u32, reset: bool, drain: bool) -> Option<(Core, 
 }
 
 /// Prompt user to manually select a port and connect.
-fn manually_select_port(baud: u32, reset: bool) -> Result<(Core, String), String> {
+fn manually_select_port(baud: u32, reset: bool, trace: bool) -> Result<(Core, String), String> {
     let all_ports: Vec<_> = available_ports().into_iter().map(|p| p.port_name).collect();
 
     if all_ports.is_empty() {
@@ -838,7 +882,7 @@ fn manually_select_port(baud: u32, reset: bool) -> Result<(Core, String), String
         .map_err(|e| format!("Failed to open port: {}", e))?;
 
     let port = TokioSerialPort::new(stream);
-    Ok((new_core(port), port_name.clone()))
+    Ok((new_core(port, trace), port_name.clone()))
 }
 
 /// Clear protocol buffers and optionally consume serial input until the port is idle.
@@ -856,6 +900,7 @@ async fn connect(
     auto_detect_link: bool,
     reset: bool,
     drain: bool,
+    trace: bool,
 ) -> Result<(Core, String), Box<dyn std::error::Error>> {
     let delay_ms = |ms| tokio::time::sleep(Duration::from_millis(ms));
 
@@ -863,7 +908,7 @@ async fn connect(
     if let Some(port_name) = port {
         let stream = open_serial_port(&port_name, baud, reset)?;
         let port = TokioSerialPort::new(stream);
-        let mut core = new_core(port);
+        let mut core = new_core(port, trace);
         if reset {
             core.init_port(delay_ms).await;
         }
@@ -875,7 +920,7 @@ async fn connect(
     }
 
     if auto_detect_link {
-        if let Some((app, port_name)) = find_link_device(baud, reset, drain).await {
+        if let Some((app, port_name)) = find_link_device(baud, reset, drain, trace).await {
             return Ok((app, port_name));
         }
     }
@@ -884,7 +929,7 @@ async fn connect(
     if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
         return Err("No Link device found".into());
     }
-    let (mut core, port_name) = manually_select_port(baud, reset)?;
+    let (mut core, port_name) = manually_select_port(baud, reset, trace)?;
     if reset {
         core.init_port(delay_ms).await;
     }
@@ -1120,8 +1165,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(first) => {
             // CLI mode: connect once, run commands in order, exit on the first error.
             let auto_detect_link = can_auto_detect_link(first);
-            let (mut core, port_name) =
-                connect(cli.port, cli.baud, auto_detect_link, cli.reset, cli.drain).await?;
+            let (mut core, port_name) = connect(
+                cli.port,
+                cli.baud,
+                auto_detect_link,
+                cli.reset,
+                cli.drain,
+                cli.trace,
+            )
+            .await?;
             println!("Connected to {} at {} baud", port_name, cli.baud);
 
             for cmd in commands {
@@ -1133,7 +1185,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         None => {
             // REPL mode: connect once, run commands in loop
-            let (core, port_name) = connect(cli.port, cli.baud, true, cli.reset, cli.drain).await?;
+            let (core, port_name) =
+                connect(cli.port, cli.baud, true, cli.reset, cli.drain, cli.trace).await?;
             run_repl(core, &port_name)?;
         }
     }
@@ -1230,6 +1283,24 @@ mod tests {
         ));
         assert!(Cli::try_parse_from(["ctl", "--reset=invalid"]).is_err());
         assert!(Cli::try_parse_from(["ctl", "--drain=invalid"]).is_err());
+    }
+
+    #[test]
+    fn trace_option_and_frame_format() {
+        assert!(!Cli::try_parse_from(["ctl"]).unwrap().trace);
+        assert!(
+            Cli::try_parse_from(["ctl", "--trace", "mgmt", "ping"])
+                .unwrap()
+                .trace
+        );
+        assert_eq!(
+            format_frame(link::MgmtToCtl::Pong.into(), b"hello"),
+            "[TRACE] Pong (0x0010) len=5 68656c6c6f"
+        );
+        assert_eq!(
+            format_frame(link::MgmtToCtl::Ack.into(), &[]),
+            "[TRACE] Ack (0x0013) len=0"
+        );
     }
 
     #[test]

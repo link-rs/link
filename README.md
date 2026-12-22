@@ -96,6 +96,13 @@ ctl --reset=false --drain=true ui sframe-key get
 ctl --reset=false --drain=true  # Drain before entering the REPL
 ```
 
+Use `--trace` to hex-dump every frame received from the MGMT chip to stderr. UI and NET messages appear as the `FromUi` and `FromNet` frames that carry them:
+
+```bash
+ctl --trace mgmt ping
+ctl --trace monitor net 2> trace.log
+```
+
 To automate multiple commands on one persistent serial connection, repeat `--execute`. Commands run in order and execution stops with a nonzero exit status on the first error. `wait` pauses in seconds without closing the connection:
 
 ```bash

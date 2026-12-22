@@ -116,12 +116,16 @@ impl std::error::Error for CtlError {}
 // CtlCore
 // ============================================================================
 
+/// Callback invoked with the raw type and value of each frame received from MGMT.
+pub type FrameTrace = fn(tlv_type: u16, value: &[u8]);
+
 /// The core CTL controller, generic over port type.
 ///
 /// This struct provides async methods for communicating with MGMT, UI, and NET
 /// chips via the TLV protocol. It works with any type implementing `CtlPort`.
 pub struct CtlCore<P: CtlPort> {
     port: Option<P>,
+    frame_trace: Option<FrameTrace>,
     mgmt_buffer: Vec<u8>,
     ui_buffer: Vec<u8>,
     net_buffer: Vec<u8>,
@@ -132,9 +136,23 @@ impl<P: CtlPort> CtlCore<P> {
     pub fn new(port: P) -> Self {
         Self {
             port: Some(port),
+            frame_trace: None,
             mgmt_buffer: Vec::new(),
             ui_buffer: Vec::new(),
             net_buffer: Vec::new(),
+        }
+    }
+
+    /// Set a callback to observe every frame parsed from the MGMT stream.
+    ///
+    /// Tunneled UI/NET data is reported as the outer `FromUi`/`FromNet` frames.
+    pub fn set_frame_trace(&mut self, trace: Option<FrameTrace>) {
+        self.frame_trace = trace;
+    }
+
+    fn trace_frame<T: Into<u16> + Copy>(&self, tlv: &Tlv<T>) {
+        if let Some(trace) = self.frame_trace {
+            trace(tlv.tlv_type.into(), &tlv.value);
         }
     }
 
@@ -198,9 +216,12 @@ impl<P: CtlPort> CtlCore<P> {
     }
 
     /// Read a TLV from the MGMT stream using buffered parsing.
-    async fn read_tlv<T: TryFrom<u16>>(&mut self) -> Result<Option<Tlv<T>>, CtlError> {
+    async fn read_tlv<T: TryFrom<u16> + Into<u16> + Copy>(
+        &mut self,
+    ) -> Result<Option<Tlv<T>>, CtlError> {
         loop {
             if let Some(tlv) = Self::try_parse_tlv_from_buffer::<T>(&mut self.mgmt_buffer)? {
+                self.trace_frame(&tlv);
                 return Ok(Some(tlv));
             }
 
@@ -222,9 +243,12 @@ impl<P: CtlPort> CtlCore<P> {
     ///
     /// Invalid TLV types and oversized packets are skipped byte-by-byte until a
     /// valid sync word and packet are found.
-    async fn read_tlv_lossy<T: TryFrom<u16>>(&mut self) -> Result<Option<Tlv<T>>, CtlError> {
+    async fn read_tlv_lossy<T: TryFrom<u16> + Into<u16> + Copy>(
+        &mut self,
+    ) -> Result<Option<Tlv<T>>, CtlError> {
         loop {
             if let Some(tlv) = Self::try_parse_tlv_from_buffer_lossy::<T>(&mut self.mgmt_buffer)? {
+                self.trace_frame(&tlv);
                 return Ok(Some(tlv));
             }
 
