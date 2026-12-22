@@ -105,6 +105,7 @@ impl SFrameState {
     }
 
     /// Reset the state with a new epoch secret, resetting the counter to 0.
+    #[allow(dead_code)] // TODO review this later
     pub fn reset(&mut self, epoch_secret: &[u8; KEY_SIZE], kid: u64) {
         self.key_material = KeyMaterial::derive_mls(epoch_secret, kid, 0);
         self.counter = 0;
@@ -385,6 +386,7 @@ fn encode_header<const N: usize>(kid: u64, ctr: u64, out: &mut Vec<u8, N>) -> Re
 }
 
 /// Parsed SFrame header info (for debugging)
+#[allow(dead_code)] // TODO review this later
 #[derive(Debug, Clone, Copy)]
 pub struct HeaderInfo {
     /// Key identifier
@@ -394,6 +396,7 @@ pub struct HeaderInfo {
 }
 
 /// Parse SFrame header to extract KID and CTR (for debugging).
+#[allow(dead_code)] // TODO review this later
 pub fn parse_header_info(input: &[u8]) -> Option<HeaderInfo> {
     decode_header(input).ok().map(|h| HeaderInfo {
         kid: h.kid,
