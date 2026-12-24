@@ -5,7 +5,7 @@ use embedded_hal::i2c::I2c;
 
 /// EEPROM storage for persistent data.
 ///
-/// Provides access to version and SFrame key fields stored in I2C EEPROM.
+/// Provides access to version, device ID and SFrame key fields stored in I2C EEPROM.
 /// Holds mutable references to shared I2C bus and delay.
 pub struct Eeprom<'a, I, D> {
     i2c: &'a mut I,
@@ -19,6 +19,7 @@ where
 {
     const I2C_ADDR: u8 = 0x50;
     const VERSION_OFFSET: u8 = 0;
+    const DEVICE_ID_OFFSET: u8 = 4;
     const SFRAME_KEY_OFFSET: u8 = 16;
     const WRITE_DELAY_NS: u32 = 10_000_000;
 
@@ -45,6 +46,24 @@ where
         Ok(())
     }
 
+    /// Read the device ID field (4 bytes at offset 4).
+    pub fn get_device_id(&mut self) -> Result<[u8; 4], I::Error> {
+        let mut buf = [0u8; 4];
+        self.i2c
+            .write_read(Self::I2C_ADDR, &[Self::DEVICE_ID_OFFSET], &mut buf)?;
+        Ok(buf)
+    }
+
+    /// Write the device ID field (4 bytes at offset 4).
+    pub fn set_device_id(&mut self, device_id: &[u8; 4]) -> Result<(), I::Error> {
+        let mut write_data = [0u8; 5];
+        write_data[0] = Self::DEVICE_ID_OFFSET;
+        write_data[1..].copy_from_slice(device_id);
+        self.i2c.write(Self::I2C_ADDR, &write_data)?;
+        self.delay.delay_ns(Self::WRITE_DELAY_NS);
+        Ok(())
+    }
+
     /// Read the SFrame key field (16 bytes at offset 16).
     pub fn get_sframe_key(&mut self) -> Result<[u8; 16], I::Error> {
         let mut buf = [0u8; 16];
@@ -65,9 +84,10 @@ where
 
     /// Clear all stored configuration (reset to factory defaults).
     ///
-    /// Sets version to 0 and SFrame key to all zeros.
+    /// Sets version to 0, and device ID and SFrame key to all zeros.
     pub fn clear(&mut self) -> Result<(), I::Error> {
         self.set_version(0)?;
+        self.set_device_id(&[0x00; 4])?;
         self.set_sframe_key(&[0x00; 16])?;
         Ok(())
     }
@@ -142,6 +162,37 @@ mod tests {
         eeprom.set_sframe_key(&key).unwrap();
         assert_eq!(eeprom.get_version().unwrap(), 0xdeadbeef);
         assert_eq!(eeprom.get_sframe_key().unwrap(), key);
+    }
+
+    #[test]
+    fn get_device_id_default() {
+        let mut i2c = mock_i2c_with_eeprom();
+        let mut delay = MockDelay;
+        let mut eeprom = Eeprom::new(&mut i2c, &mut delay);
+        assert_eq!(eeprom.get_device_id().unwrap(), [0xff; 4]);
+    }
+
+    #[test]
+    fn device_id_independent_of_other_fields() {
+        let mut i2c = mock_i2c_with_eeprom();
+        let mut delay = MockDelay;
+        let mut eeprom = Eeprom::new(&mut i2c, &mut delay);
+        eeprom.set_version(0xdeadbeef).unwrap();
+        eeprom.set_sframe_key(&[0xaa; 16]).unwrap();
+        eeprom.set_device_id(&[1, 2, 3, 4]).unwrap();
+        assert_eq!(eeprom.get_version().unwrap(), 0xdeadbeef);
+        assert_eq!(eeprom.get_device_id().unwrap(), [1, 2, 3, 4]);
+        assert_eq!(eeprom.get_sframe_key().unwrap(), [0xaa; 16]);
+    }
+
+    #[test]
+    fn clear_resets_device_id() {
+        let mut i2c = mock_i2c_with_eeprom();
+        let mut delay = MockDelay;
+        let mut eeprom = Eeprom::new(&mut i2c, &mut delay);
+        eeprom.set_device_id(&[1, 2, 3, 4]).unwrap();
+        eeprom.clear().unwrap();
+        assert_eq!(eeprom.get_device_id().unwrap(), [0; 4]);
     }
 
     #[test]

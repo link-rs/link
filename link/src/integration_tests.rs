@@ -281,6 +281,29 @@ async fn set_and_get_sframe_key() {
 }
 
 #[tokio::test]
+async fn get_device_id_default() {
+    device_test(|mut ctl| async move {
+        assert_eq!(ctl.get_device_id().await.unwrap(), [0xff; 4]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn set_and_get_device_id() {
+    device_test(|mut ctl| async move {
+        let device_id = [0x01, 0x23, 0xab, 0xcd];
+        ctl.set_device_id(&device_id).await.unwrap();
+        assert_eq!(ctl.get_device_id().await.unwrap(), device_id);
+
+        // Wrong lengths are rejected and leave the stored value unchanged.
+        assert!(ctl.set_device_id(&[1, 2, 3]).await.is_err());
+        assert!(ctl.set_device_id(&[1, 2, 3, 4, 5]).await.is_err());
+        assert_eq!(ctl.get_device_id().await.unwrap(), device_id);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn get_wifi_ssids_default() {
     device_test(|mut ctl| async move {
         let ssids = ctl.get_wifi_ssids().await.unwrap();

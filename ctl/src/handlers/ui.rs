@@ -190,6 +190,19 @@ pub async fn handle_ui(
                 Ok(())
             }
         },
+        UiAction::DeviceId { action } => match action.unwrap_or_default() {
+            GetSetHex::Get => {
+                let device_id = core.get_device_id().await?;
+                println!("{}", hex::encode(device_id));
+                Ok(())
+            }
+            GetSetHex::Set { value } => {
+                let device_id = hex::decode(&value).map_err(|_| "Invalid hex string")?;
+                core.set_device_id(&device_id).await?;
+                println!("Device ID set to {}", value);
+                Ok(())
+            }
+        },
         UiAction::Loopback { action } => match action.unwrap_or_default() {
             LoopbackAction::Get => {
                 let mode = core.ui_get_loopback().await?;

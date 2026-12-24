@@ -231,6 +231,13 @@ enum UiAction {
         action: Option<GetSetHex>,
     },
 
+    /// Get or set the device ID (4 bytes, as 8 hex characters)
+    #[command(name = "device-id")]
+    DeviceId {
+        #[command(subcommand)]
+        action: Option<GetSetHex>,
+    },
+
     /// Get or set the UI audio loopback mode
     Loopback {
         #[command(subcommand)]
@@ -1248,6 +1255,33 @@ mod tests {
                     .and_then(|cli| cli.validate())
                     .is_err()
             );
+        }
+    }
+
+    #[test]
+    fn device_id_commands() {
+        let cli = Cli::try_parse_from(["ctl", "ui", "device-id", "set", "0123abcd"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Ui {
+                action: UiAction::DeviceId {
+                    action: Some(GetSetHex::Set { value })
+                }
+            }) if value == "0123abcd"
+        ));
+        for args in [
+            vec!["ctl", "ui", "device-id"],
+            vec!["ctl", "ui", "device-id", "get"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert!(matches!(
+                cli.command,
+                Some(Command::Ui {
+                    action: UiAction::DeviceId {
+                        action: None | Some(GetSetHex::Get)
+                    }
+                })
+            ));
         }
     }
 
