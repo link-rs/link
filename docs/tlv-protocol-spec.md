@@ -244,6 +244,8 @@ Messages from CTL to UI chip (tunneled through MGMT).
 | 0x27  | GetLoopback  | (empty)                  | Loopback                     |
 | 0x28  | GetStackInfo | (empty)                  | StackInfo                    |
 | 0x29  | RepaintStack | (empty)                  | Ack                          |
+| 0x3D  | GetDeviceId  | (empty)                  | DeviceId                     |
+| 0x3E  | SetDeviceId  | 4 bytes (device ID)      | Ack                          |
 
 ### 6.4 UiToCtl (0x3X)
 
@@ -260,6 +262,7 @@ Messages from UI chip to CTL (forwarded through MGMT via MgmtToCtl::FromUi).
 | 0x36  | Loopback     | 1 byte (UiLoopbackMode)       | Response to GetLoopback             |
 | 0x37  | Log          | UTF-8 log text                | Unsolicited debug log               |
 | 0x38  | StackInfo    | JSON-serialized StackInfo | Response to GetStackInfo            |
+| 0x42  | DeviceId     | 4 bytes (device ID)           | Response to GetDeviceId             |
 
 ### 6.5 CtlToNet (0x4X)
 
@@ -400,6 +403,12 @@ application-defined.
 
 16 bytes. The raw AES-128 epoch secret used for SFrame (RFC 9605) audio
 encryption. Stored in UI chip EEPROM.
+
+### 7.8.1 Device ID
+
+4 opaque bytes, sent and stored in the order given. Stored in UI chip EEPROM at
+offset 4. Reads as `FF FF FF FF` on a blank EEPROM; `ClearStorage` resets it to
+zeros. On failure UI replies `Error` with `length` or `eeprom`.
 
 ### 7.9 Baud Rate
 

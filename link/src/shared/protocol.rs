@@ -278,6 +278,10 @@ pub enum CtlToUi {
     BatteryLevel,
     /// USB-C source detected by MGMT (one byte: 0=disconnected, 1=connected).
     UsbConnected,
+    /// Get the device ID stored in EEPROM (returns DeviceId)
+    GetDeviceId,
+    /// Set the device ID stored in EEPROM (4 bytes)
+    SetDeviceId,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, IntoPrimitive, TryFromPrimitive)]
@@ -315,6 +319,8 @@ pub enum UiToCtl {
     /// Audio frame that has already been SFrame-decrypted by UI.
     /// Format: [channel_id: u8][media_chunk]
     AudioFrameUnprotected,
+    /// Device ID stored in EEPROM (4 bytes)
+    DeviceId,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, IntoPrimitive, TryFromPrimitive)]

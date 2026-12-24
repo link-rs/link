@@ -854,6 +854,51 @@ impl<P: CtlPort> CtlCore<P> {
         Ok(())
     }
 
+    /// Get the device ID stored in UI chip EEPROM.
+    pub async fn get_device_id(&mut self) -> Result<[u8; 4], CtlError> {
+        self.write_tlv_ui(CtlToUi::GetDeviceId, &[]).await?;
+        let tlv = self.read_tlv_ui_skip_log().await?;
+        if tlv.tlv_type == UiToCtl::Error {
+            let msg = core::str::from_utf8(&tlv.value).unwrap_or("unknown error");
+            return Err(CtlError::DeviceError(msg.into()));
+        }
+        if tlv.tlv_type != UiToCtl::DeviceId {
+            return Err(CtlError::UnexpectedResponse {
+                expected: "DeviceId",
+                actual: format!("{:?}", tlv.tlv_type),
+            });
+        }
+        <[u8; 4]>::try_from(tlv.value.as_slice()).map_err(|_| CtlError::InvalidLength {
+            expected: 4,
+            actual: tlv.value.len(),
+        })
+    }
+
+    /// Set the device ID stored in UI chip EEPROM.
+    ///
+    /// The device ID must be exactly 4 bytes. Returns `InvalidLength` if not.
+    pub async fn set_device_id(&mut self, device_id: &[u8]) -> Result<(), CtlError> {
+        if device_id.len() != 4 {
+            return Err(CtlError::InvalidLength {
+                expected: 4,
+                actual: device_id.len(),
+            });
+        }
+        self.write_tlv_ui(CtlToUi::SetDeviceId, device_id).await?;
+        let tlv = self.read_tlv_ui_skip_log().await?;
+        if tlv.tlv_type == UiToCtl::Error {
+            let msg = core::str::from_utf8(&tlv.value).unwrap_or("unknown error");
+            return Err(CtlError::DeviceError(msg.into()));
+        }
+        if tlv.tlv_type != UiToCtl::Ack {
+            return Err(CtlError::UnexpectedResponse {
+                expected: "Ack",
+                actual: format!("{:?}", tlv.tlv_type),
+            });
+        }
+        Ok(())
+    }
+
     /// Set UI chip loopback mode.
     pub async fn ui_set_loopback(&mut self, mode: UiLoopbackMode) -> Result<(), CtlError> {
         self.write_tlv_ui(CtlToUi::SetLoopback, &[mode as u8])

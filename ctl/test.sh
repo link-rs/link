@@ -69,6 +69,10 @@ run "ui version get" "42" "$CTL" ui version get
 "$CTL" ui sframe-key set 00112233445566778899aabbccddeeff >/dev/null 2>&1
 run "ui sframe-key get" "00112233445566778899aabbccddeeff" "$CTL" ui sframe-key get
 
+# device-id round-trip
+"$CTL" ui device-id set 0123abcd >/dev/null 2>&1
+run "ui device-id get" "0123abcd" "$CTL" ui device-id get
+
 # loopback (state is runtime-only; DTR reset clears it between CLI invocations)
 run "ui loopback get" "Off" "$CTL" ui loopback get
 run "ui loopback off" "UI loopback: off" "$CTL" ui loopback off

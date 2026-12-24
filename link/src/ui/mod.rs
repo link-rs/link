@@ -570,6 +570,31 @@ async fn handle_mgmt<M, N, I, D, B, const PLAYBACK_N: usize>(
             sframe_state.reset(&key, 0);
             to_mgmt.must_write_tlv(UiToCtl::Ack, &[]).await;
         }
+        CtlToUi::GetDeviceId => {
+            info!("ui: get device id");
+            let mut eeprom = Eeprom::new(i2c, delay);
+            let Ok(device_id) = eeprom.get_device_id() else {
+                info!("ui: failed to read device id from EEPROM");
+                to_mgmt.must_write_tlv(UiToCtl::Error, b"eeprom").await;
+                return;
+            };
+            to_mgmt.must_write_tlv(UiToCtl::DeviceId, &device_id).await;
+        }
+        CtlToUi::SetDeviceId => {
+            info!("ui: set device id");
+            let Ok(device_id) = <[u8; 4]>::try_from(tlv.value.as_slice()) else {
+                info!("ui: invalid device id length: {}", tlv.value.len());
+                to_mgmt.must_write_tlv(UiToCtl::Error, b"length").await;
+                return;
+            };
+            let mut eeprom = Eeprom::new(i2c, delay);
+            if eeprom.set_device_id(&device_id).is_err() {
+                info!("ui: failed to write device id to EEPROM");
+                to_mgmt.must_write_tlv(UiToCtl::Error, b"eeprom").await;
+                return;
+            }
+            to_mgmt.must_write_tlv(UiToCtl::Ack, &[]).await;
+        }
         CtlToUi::SetLoopback => {
             let mode_byte = tlv.value.first().copied().unwrap_or(0);
             let mode = UiLoopbackMode::try_from(mode_byte).unwrap_or(UiLoopbackMode::Off);
@@ -1190,6 +1215,55 @@ mod tests {
         assert_eq!(to_mgmt.written[0].0, UiToCtl::Error);
         let mut eeprom = Eeprom::new(&mut i2c, &mut delay);
         assert_eq!(eeprom.get_sframe_key().unwrap(), [0xff; 16]);
+    }
+
+    #[tokio::test]
+    async fn tlv_set_device_id_invalid_length() {
+        let mut to_mgmt = MockTlvWriter::new();
+        let mut to_net = DummyNetWriter;
+        let mut i2c = mock_i2c_with_eeprom();
+        let mut delay = MockDelay;
+
+        // Create SetDeviceId TLV with only 3 bytes (invalid)
+        let mut value: Value = Value::new();
+        value.extend_from_slice(&[1, 2, 3]).unwrap();
+        let tlv = Tlv {
+            tlv_type: CtlToUi::SetDeviceId,
+            value,
+        };
+
+        let loopback_mode = AtomicU8::new(UiLoopbackMode::Off as u8);
+        let logs_enabled = AtomicBool::new(true);
+        let volume = AtomicU8::new(255);
+        let audio_mode = AtomicU8::new(AudioTransmitMode::Net as u8);
+        let audio_received_path = AtomicU8::new(UiAudioReceivedPath::Headphones as u8);
+        let playback_channel: Channel<CriticalSectionRawMutex, Frame, 4> = Channel::new();
+        let mic_preamp = AtomicU8::new(255);
+        let mut sframe_state = sframe::SFrameState::new(&[0u8; 16], 0);
+        handle_mgmt(
+            tlv,
+            &mut to_mgmt,
+            &mut to_net,
+            &mut i2c,
+            &mut delay,
+            &loopback_mode,
+            &logs_enabled,
+            &volume,
+            &audio_mode,
+            &audio_received_path,
+            &mic_preamp,
+            &mut sframe_state,
+            &playback_channel,
+            &crate::shared::NoOpBoard,
+        )
+        .await;
+
+        // Device ID should remain default (0xff) and Error should be sent
+        assert_eq!(to_mgmt.written.len(), 1);
+        assert_eq!(to_mgmt.written[0].0, UiToCtl::Error);
+        assert_eq!(to_mgmt.written[0].1, b"length");
+        let mut eeprom = Eeprom::new(&mut i2c, &mut delay);
+        assert_eq!(eeprom.get_device_id().unwrap(), [0xff; 4]);
     }
 
     #[tokio::test]
