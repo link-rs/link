@@ -165,7 +165,7 @@ type and length: `4C 49 4E 4B 00 3B 00 00 00 01 PP`, where `PP` is the percentag
 
 | Value | Name | Payload | Trigger |
 |-------|------|---------|---------|
-| 0x3C | UsbConnected | One `u8`: 1=connected, 0=disconnected | Initial debounced state, connection changes, and every 5 seconds on EV17 |
+| 0x3C | UsbConnected | One `u8`: 1=connected, 0=disconnected | Initial debounced state, connection changes, and 60 seconds after the last USB report on EV17 |
 
 MGMT samples USB_CC1_DETECT on PA6 (ADC_IN6) and USB_CC2_DETECT on PA7
 (ADC_IN7) every 100 ms, averaging 16 readings per channel and compensating with
@@ -190,7 +190,7 @@ existing CC sampling/debounce confirms detachment, rather than at physical
 unplugging. This extra battery report does not reset the periodic battery schedule.
 
 UI validates and logs the binary payload, without sending an ACK. Reports are
-suppressed during UI reset/bootloader operation and refreshed every 5 seconds
+suppressed during UI reset/bootloader operation and refreshed every 60 seconds
 so UI can recover the current state after restarting. EV16 retains its PA6/PA7
 LED outputs and sends no USB reports.
 

@@ -38,5 +38,7 @@ embedded-svc = { version = "0.28.1", default-features = false }
 embuild = "0.33"
 
 [patch.crates-io]
-quicr = { git = "https://github.com/Quicr/quicr-rs.git" }
+# Pinned: quicr-rs main was replaced on 2026-11-20 by an incompatible rewrite that
+# has no `esp-idf` feature. This is the last version with the API used here.
+quicr = { git = "https://github.com/Quicr/quicr-rs.git", rev = "7c064a350c14e60d8d270f90994058aafe487d87" }
 

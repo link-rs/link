@@ -109,6 +109,7 @@ struct AdcMonitor {
     vref: adc::Vref,
     ticker: Option<Ticker>,
     ticks_until_battery: u8,
+    ticks_until_usb: u16,
     usb: link::mgmt::monitor::UsbCcDetector,
     pending_report: Option<link::mgmt::monitor::Report>,
     battery_after_detach: bool,
@@ -154,6 +155,7 @@ impl link::mgmt::monitor::DeviceMonitor for AdcMonitor {
                 self.ticker = Some(Ticker::every(Duration::from_millis(100)));
             }
             self.ticks_until_battery = self.ticks_until_battery.saturating_sub(1);
+            self.ticks_until_usb = self.ticks_until_usb.saturating_sub(1);
             let battery_due = self.ticks_until_battery == 0;
             // Average several readings to reduce ADC noise. Use the factory VREFINT
             // calibration to compensate for variations in the analog supply.
@@ -179,6 +181,17 @@ impl link::mgmt::monitor::DeviceMonitor for AdcMonitor {
             };
             let was_connected = self.usb.state() == Some(true);
             let usb_change = self.usb.update(cc1_mv, cc2_mv);
+            // Report USB state on changes, and refresh it once per minute so UI
+            // recovers its current status after a reset or firmware update.
+            let usb_report = if usb_change.is_some() || self.ticks_until_usb == 0 {
+                self.usb.state()
+            } else {
+                None
+            };
+            if usb_report.is_some() {
+                // 600 ticks of 100 ms = one minute since the last USB report.
+                self.ticks_until_usb = 600;
+            }
             if was_connected && usb_change == Some(false) {
                 self.battery_after_detach = true;
                 // Send disconnection first; the next call samples battery after 50 ms.
@@ -188,13 +201,12 @@ impl link::mgmt::monitor::DeviceMonitor for AdcMonitor {
                 if let Some(mv) = voltage(battery_sum) {
                     // Fifty 100 ms ticks preserve the five-second battery cadence.
                     self.ticks_until_battery = 50;
-                    // Refresh USB state with each battery report as well as on changes,
-                    // so UI recovers its current status after a reset or firmware update.
-                    self.pending_report = self.usb.state().map(Report::UsbConnected);
+                    // If a USB report is due on the same tick, send it next.
+                    self.pending_report = usb_report.map(Report::UsbConnected);
                     return Report::BatteryLevel(link::mgmt::battery::percentage(mv));
                 }
             }
-            if let Some(connected) = usb_change {
+            if let Some(connected) = usb_report {
                 return Report::UsbConnected(connected);
             }
         }
@@ -465,6 +477,7 @@ async fn run_ev17(p: embassy_stm32::Peripherals) -> ! {
         vref,
         ticker: None,
         ticks_until_battery: 0,
+        ticks_until_usb: 0,
         usb: link::mgmt::monitor::UsbCcDetector::default(),
         pending_report: None,
         battery_after_detach: false,
@@ -525,6 +538,7 @@ async fn run_ev19(p: embassy_stm32::Peripherals) -> ! {
         vref,
         ticker: None,
         ticks_until_battery: 0,
+        ticks_until_usb: 0,
         usb: link::mgmt::monitor::UsbCcDetector::default(),
         pending_report: None,
         battery_after_detach: false,
