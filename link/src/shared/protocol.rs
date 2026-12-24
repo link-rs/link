@@ -274,7 +274,7 @@ pub enum CtlToUi {
     AudioEnd,
     /// Test payload for UART blasting (raw bytes, up to 640 bytes)
     BlasterSend,
-    /// Battery level from MGMT (one byte, 0..=100 percent), sent every five seconds on EV17.
+    /// Battery level from MGMT (one byte, 0..=100 percent), sent every 45 seconds on EV17.
     BatteryLevel,
     /// USB-C source detected by MGMT (one byte: 0=disconnected, 1=connected).
     UsbConnected,
