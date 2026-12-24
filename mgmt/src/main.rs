@@ -108,7 +108,7 @@ struct AdcMonitor {
     cc2_pin: embassy_stm32::Peri<'static, peripherals::PA7>,
     vref: adc::Vref,
     ticker: Option<Ticker>,
-    ticks_until_battery: u8,
+    ticks_until_battery: u16,
     ticks_until_usb: u16,
     usb: link::mgmt::monitor::UsbCcDetector,
     pending_report: Option<link::mgmt::monitor::Report>,
@@ -150,7 +150,7 @@ impl link::mgmt::monitor::DeviceMonitor for AdcMonitor {
                 ticker.next().await;
             } else {
                 // MGMT has just released UI from reset. Give its UART time to
-                // initialize, then report without waiting the full five seconds.
+                // initialize, then report without waiting the full 45 seconds.
                 Timer::after_millis(100).await;
                 self.ticker = Some(Ticker::every(Duration::from_millis(100)));
             }
@@ -199,8 +199,8 @@ impl link::mgmt::monitor::DeviceMonitor for AdcMonitor {
             }
             if battery_due {
                 if let Some(mv) = voltage(battery_sum) {
-                    // Fifty 100 ms ticks preserve the five-second battery cadence.
-                    self.ticks_until_battery = 50;
+                    // 450 ticks of 100 ms = one battery report every 45 seconds.
+                    self.ticks_until_battery = 450;
                     // If a USB report is due on the same tick, send it next.
                     self.pending_report = usb_report.map(Report::UsbConnected);
                     return Report::BatteryLevel(link::mgmt::battery::percentage(mv));
