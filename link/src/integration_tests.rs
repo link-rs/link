@@ -229,6 +229,23 @@ async fn ctl_ui_ping_sync_discards_stale_pongs() {
 }
 
 #[tokio::test]
+async fn set_ui_baud_rate_is_big_endian_on_the_wire() {
+    use crate::shared::{CtlToMgmt, MgmtToCtl, ReadTlv, Tlv, WriteTlv};
+
+    let (ctl_port, (mut from_ctl, mut to_ctl)) = ctl_async_channel();
+    let mut ctl = CtlCore::new(ctl_port);
+    let mgmt = async {
+        let tlv: Tlv<CtlToMgmt> = from_ctl.read_tlv().await.unwrap().unwrap();
+        assert_eq!(tlv.tlv_type, CtlToMgmt::SetUiBaudRate);
+        // 115200 = 0x0001C200
+        assert_eq!(tlv.value.as_slice(), &[0x00, 0x01, 0xC2, 0x00]);
+        to_ctl.write_tlv(MgmtToCtl::Ack, &[]).await.unwrap();
+    };
+    let (result, ()) = tokio::join!(ctl.set_ui_baud_rate(115_200), mgmt);
+    result.unwrap();
+}
+
+#[tokio::test]
 async fn ctl_net_ping() {
     device_test(|mut ctl| async move {
         ctl.net_ping(b"hello net").await.unwrap();
