@@ -359,13 +359,13 @@ pub enum CtlToNet {
     BlasterSend,
     /// Get NET blaster enabled state
     GetBlaster,
-    /// Set NET blaster state (3 bytes: enabled u8, blaster_size i16 LE)
+    /// Set NET blaster state (3 bytes: enabled u8, blaster_size i16 big-endian)
     SetBlaster,
     /// Burn JTAG/USB disable efuse (IRREVERSIBLE!)
     BurnJtagEfuse,
-    /// Get user ID (returns UserId as i64 LE)
+    /// Get user ID (returns UserId as i64 big-endian)
     GetUserId,
-    /// Set user ID (8 bytes: i64 LE)
+    /// Set user ID (8 bytes: i64 big-endian)
     SetUserId,
     /// Get user name (returns UserName as UTF-8 string)
     GetUserName,
@@ -392,9 +392,9 @@ pub enum NetToCtl {
     Channel,
     /// AI configuration (JSON object)
     Ai,
-    /// NET blaster state (3 bytes: enabled u8, blaster_size i16 LE)
+    /// NET blaster state (3 bytes: enabled u8, blaster_size i16 big-endian)
     Blaster,
-    /// User ID (8 bytes: i64 LE)
+    /// User ID (8 bytes: i64 big-endian)
     UserId,
     /// User name (UTF-8 string)
     UserName,

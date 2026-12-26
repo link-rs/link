@@ -1599,7 +1599,7 @@ impl<P: CtlPort> CtlCore<P> {
         }
 
         let enabled = tlv.value[0] != 0;
-        let blaster_size = i16::from_le_bytes([tlv.value[1], tlv.value[2]]);
+        let blaster_size = i16::from_be_bytes([tlv.value[1], tlv.value[2]]);
         Ok((enabled, blaster_size))
     }
 
@@ -1609,7 +1609,7 @@ impl<P: CtlPort> CtlCore<P> {
         enabled: bool,
         blaster_size: i16,
     ) -> Result<(), CtlError> {
-        let size = blaster_size.to_le_bytes();
+        let size = blaster_size.to_be_bytes();
         self.write_tlv_net(CtlToNet::SetBlaster, &[enabled as u8, size[0], size[1]])
             .await?;
         let tlv = self.read_tlv_net().await?;
@@ -1859,12 +1859,12 @@ impl<P: CtlPort> CtlCore<P> {
                 actual: tlv.value.len(),
             });
         }
-        Ok(i64::from_le_bytes(tlv.value.as_slice().try_into().unwrap()))
+        Ok(i64::from_be_bytes(tlv.value.as_slice().try_into().unwrap()))
     }
 
     /// Set NET chip user ID.
     pub async fn net_set_user_id(&mut self, user_id: i64) -> Result<(), CtlError> {
-        self.write_tlv_net(CtlToNet::SetUserId, &user_id.to_le_bytes())
+        self.write_tlv_net(CtlToNet::SetUserId, &user_id.to_be_bytes())
             .await?;
         let tlv = self.read_tlv_net().await?;
         if tlv.tlv_type == NetToCtl::Error {
