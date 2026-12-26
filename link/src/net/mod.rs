@@ -426,8 +426,8 @@ async fn handle_mgmt<'a, M, U, F, RM: RawMutex, const N: usize>(
                     NetToCtl::Blaster,
                     &[
                         *blaster_enabled as u8,
-                        blaster_size.to_le_bytes()[0],
-                        blaster_size.to_le_bytes()[1],
+                        blaster_size.to_be_bytes()[0],
+                        blaster_size.to_be_bytes()[1],
                     ],
                 )
                 .await;
@@ -435,7 +435,7 @@ async fn handle_mgmt<'a, M, U, F, RM: RawMutex, const N: usize>(
         CtlToNet::SetBlaster => {
             *blaster_enabled = tlv.value.first().copied().unwrap_or(0) != 0;
             if tlv.value.len() >= 3 {
-                *blaster_size = i16::from_le_bytes([tlv.value[1], tlv.value[2]]);
+                *blaster_size = i16::from_be_bytes([tlv.value[1], tlv.value[2]]);
             } else {
                 *blaster_size = -1;
             }
@@ -542,7 +542,7 @@ async fn handle_mgmt<'a, M, U, F, RM: RawMutex, const N: usize>(
         CtlToNet::GetUserId => {
             info!("net: get user_id");
             to_mgmt
-                .must_write_tlv(NetToCtl::UserId, &storage.get_user_id().to_le_bytes())
+                .must_write_tlv(NetToCtl::UserId, &storage.get_user_id().to_be_bytes())
                 .await;
         }
         CtlToNet::SetUserId => {
@@ -551,7 +551,7 @@ async fn handle_mgmt<'a, M, U, F, RM: RawMutex, const N: usize>(
                 to_mgmt.must_write_tlv(NetToCtl::Error, b"length").await;
                 return;
             }
-            let user_id = i64::from_le_bytes(tlv.value.as_slice().try_into().unwrap());
+            let user_id = i64::from_be_bytes(tlv.value.as_slice().try_into().unwrap());
             info!("net: set user_id = {}", user_id);
             storage.set_user_id(user_id);
             if storage.save().is_err() {
@@ -1098,7 +1098,7 @@ mod tests {
         handle_mgmt(
             Tlv {
                 tlv_type: CtlToNet::SetBlaster,
-                value: heapless::Vec::from_slice(&[1, 100, 0]).unwrap(),
+                value: heapless::Vec::from_slice(&[1, 0, 100]).unwrap(),
             },
             &mut to_mgmt,
             &mut to_ui,
@@ -1129,7 +1129,7 @@ mod tests {
 
         assert_eq!(to_mgmt.written[0].0, NetToCtl::Ack);
         assert_eq!(to_mgmt.written[1].0, NetToCtl::Blaster);
-        assert_eq!(to_mgmt.written[1].1, &[1, 100, 0]);
+        assert_eq!(to_mgmt.written[1].1, &[1, 0, 100]);
         assert!(blaster_enabled);
         assert_eq!(blaster_size, 100);
     }

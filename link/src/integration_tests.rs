@@ -246,6 +246,45 @@ async fn set_ui_baud_rate_is_big_endian_on_the_wire() {
 }
 
 #[tokio::test]
+async fn net_user_id_and_blaster_size_are_big_endian_on_the_wire() {
+    use crate::shared::tlv::tunnel;
+    use crate::shared::{CtlToMgmt, MgmtToCtl, NetToCtl, ReadTlv, Tlv, WriteTlv};
+
+    let (ctl_port, (mut from_ctl, mut to_ctl)) = ctl_async_channel();
+    let mut ctl = CtlCore::new(ctl_port);
+
+    // Answer each request in turn, keeping what was sent.
+    let device = async {
+        let user_id = [1, 2, 3, 4, 5, 6, 7, 8];
+        let replies: [(NetToCtl, &[u8]); 4] = [
+            (NetToCtl::Ack, &[]),
+            (NetToCtl::UserId, &user_id),
+            (NetToCtl::Ack, &[]),
+            (NetToCtl::Blaster, &[1, 0x01, 0x02]),
+        ];
+        let mut requests = std::vec::Vec::new();
+        for (tlv_type, value) in replies {
+            let tlv: Tlv<CtlToMgmt> = from_ctl.read_tlv().await.unwrap().unwrap();
+            assert_eq!(tlv.tlv_type, CtlToMgmt::ToNet);
+            requests.push(tlv.value.to_vec());
+            let inner = tunnel::encode_nested(tlv_type, value);
+            to_ctl.write_tlv(MgmtToCtl::FromNet, &inner).await.unwrap();
+        }
+        requests
+    };
+    let client = async {
+        ctl.net_set_user_id(0x0102_0304_0506_0708).await.unwrap();
+        assert_eq!(ctl.net_get_user_id().await.unwrap(), 0x0102_0304_0506_0708);
+        ctl.net_set_blaster(true, 0x0102).await.unwrap();
+        assert_eq!(ctl.net_get_blaster().await.unwrap(), (true, 0x0102));
+    };
+    let (requests, ()) = tokio::join!(device, client);
+
+    assert!(requests[0].ends_with(&[1, 2, 3, 4, 5, 6, 7, 8]));
+    assert!(requests[2].ends_with(&[1, 0x01, 0x02]));
+}
+
+#[tokio::test]
 async fn ctl_net_ping() {
     device_test(|mut ctl| async move {
         ctl.net_ping(b"hello net").await.unwrap();
