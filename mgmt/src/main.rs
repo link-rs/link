@@ -6,7 +6,7 @@ use embassy_executor::Spawner;
 use embassy_stm32::{
     adc::{self, Adc, SampleTime},
     bind_interrupts,
-    gpio::{Flex, Level, Output, Pull, Speed},
+    gpio::{Flex, Level, Output, Speed},
     mode::Async,
     peripherals,
     rcc::{Mco, McoPrescaler, McoSource},
@@ -19,21 +19,20 @@ use embedded_io_async::{ErrorType, Read, Write};
 use link::{mgmt::Board, uart_config::SetBaudRate, StackMonitor};
 use {defmt_rtt as _, panic_probe as _};
 
-/// Drives UI_RESET briefly, then releases PB3 to high impedance.
+/// Open-drain UI_RESET: low holds UI in reset, high releases PB3 to high impedance.
 struct UiResetPin(Flex<'static>);
 
 impl UiResetPin {
     fn new(pin: embassy_stm32::Peri<'static, peripherals::PB3>) -> Self {
-        let mut pin = Self(Flex::new(pin));
-        pin.drive(Level::Low);
-        pin
+        let mut pin = Flex::new(pin);
+        // Load the latch before enabling the output to avoid glitches.
+        pin.set_low();
+        pin.set_as_input_output(Speed::Low);
+        Self(pin)
     }
 
     fn drive(&mut self, level: Level) {
-        // Load the requested level before enabling the output to avoid glitches.
         self.0.set_level(level);
-        self.0.set_as_output(Speed::Low);
-        self.0.set_as_input(Pull::None);
     }
 }
 
