@@ -10,7 +10,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use link::ctl::SetTimeout;
 use link::ctl::audio_capture::{AudioSink, CaptureSession, PlaybackSession};
 use link::ctl::flash::FlashPhase;
-use link::ctl::{MonitorEvent, escape_non_ascii};
+use link::ctl::{CtlCore, CtlPort, MonitorEvent, escape_non_ascii};
 use link::protocol_config::timeouts;
 use link::{
     AdjDirection, AudioTransmitMode, CtlToMgmt, Pin, PinValue, UiAudioReceivedPath, UiLoopbackMode,
@@ -30,10 +30,62 @@ fn blaster_payload(pattern: BlasterPattern, num_bytes: usize) -> Vec<u8> {
     payload
 }
 
+/// How long to wait for the UI firmware to answer after a reset.
+const UI_READY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Wait for the UI firmware to answer a ping.
+///
+/// Connecting resets the device, and anything sent before the UI has started its
+/// UART is lost. UI logs would then keep a command waiting for its reply forever.
+async fn wait_for_ui_ready<P: CtlPort>(core: &mut CtlCore<P>) -> bool {
+    const PING_TIMEOUT: Duration = Duration::from_millis(250);
+
+    let start = tokio::time::Instant::now();
+    let mut attempt = 0u8;
+    while start.elapsed() < UI_READY_TIMEOUT {
+        // A different payload each time identifies replies to earlier attempts.
+        attempt = attempt.wrapping_add(1);
+        let ping = [b'r', b'd', b'y', attempt];
+        match tokio::time::timeout(PING_TIMEOUT, core.ui_ping_sync(&ping)).await {
+            Ok(Ok(())) => return true,
+            Ok(Err(_)) => {
+                // Discard whatever could not be parsed before trying again.
+                core.drain();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(_) => {}
+        }
+    }
+    false
+}
+
+/// Fail with a clear message if the UI firmware is not answering.
+async fn require_ui_ready(core: &mut Core) -> Result<(), Box<dyn std::error::Error>> {
+    if wait_for_ui_ready(core).await {
+        Ok(())
+    } else {
+        Err("UI chip did not respond (is matching firmware flashed?)".into())
+    }
+}
+
 pub async fn handle_ui(
     action: UiAction,
     core: &mut Core,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // These work through MGMT or the bootloader. All others need the UI firmware.
+    let needs_ui_firmware = !matches!(
+        &action,
+        UiAction::Info
+            | UiAction::Flash { .. }
+            | UiAction::Boot0 { .. }
+            | UiAction::Boot1 { .. }
+            | UiAction::Rst { .. }
+            | UiAction::Reset { .. }
+    );
+    if needs_ui_firmware {
+        require_ui_ready(core).await?;
+    }
+
     match action {
         UiAction::Ping { data } => {
             println!("Sending UI ping with data: {}", data);
@@ -623,6 +675,8 @@ pub async fn handle_audio(
     action: AudioAction,
     core: &mut Core,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    require_ui_ready(core).await?;
+
     match action {
         AudioAction::Capture { mode } => match mode {
             CaptureMode::Live {
@@ -1554,4 +1608,122 @@ async fn play_live(core: &mut Core) -> Result<(), Box<dyn std::error::Error>> {
     println!("Streaming stopped. {} frames sent.", frame_count);
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use link::{
+        CtlToUi, HEADER_SIZE, MgmtToCtl, SYNC_WORD, UiToCtl, decode_header_bytes,
+        encode_header_bytes,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+
+    /// In-memory port.
+    struct TestPort(DuplexStream);
+
+    impl CtlPort for TestPort {
+        type Error = std::io::Error;
+
+        async fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
+            self.0.read(buf).await
+        }
+
+        async fn write_all(&mut self, buf: &[u8]) -> Result<(), Self::Error> {
+            self.0.write_all(buf).await
+        }
+
+        async fn flush(&mut self) -> Result<(), Self::Error> {
+            self.0.flush().await
+        }
+
+        async fn read_exact(&mut self, buf: &mut [u8]) -> Result<(), Self::Error> {
+            self.0.read_exact(buf).await.map(|_| ())
+        }
+    }
+
+    fn frame<T: Into<u16>>(tlv_type: T, value: &[u8]) -> Vec<u8> {
+        let mut out = SYNC_WORD.to_vec();
+        out.extend_from_slice(&encode_header_bytes(tlv_type.into(), value.len()));
+        out.extend_from_slice(value);
+        out
+    }
+
+    /// Remove one complete frame from the front of `input`.
+    fn take_frame(input: &mut Vec<u8>) -> Option<(u16, Vec<u8>)> {
+        let start = SYNC_WORD.len() + HEADER_SIZE;
+        let header = input.get(SYNC_WORD.len()..start)?.try_into().unwrap();
+        let (tlv_type, length) = decode_header_bytes(&header);
+        let value = input.get(start..start + length)?.to_vec();
+        input.drain(..start + length);
+        Some((tlv_type, value))
+    }
+
+    /// A device whose UI logs constantly, but loses all input until it has booted.
+    async fn fake_device(mut port: DuplexStream, boot: Duration) {
+        let start = tokio::time::Instant::now();
+        let mut log = tokio::time::interval(Duration::from_millis(20));
+        let mut input = Vec::new();
+        let mut chunk = [0u8; 256];
+        loop {
+            tokio::select! {
+                _ = log.tick() => {
+                    let msg = frame(MgmtToCtl::FromUi, &frame(UiToCtl::Log, b"busy"));
+                    port.write_all(&msg).await.unwrap();
+                }
+                n = port.read(&mut chunk) => {
+                    input.extend_from_slice(&chunk[..n.unwrap()]);
+                    while let Some((_, mut tunneled)) = take_frame(&mut input) {
+                        if start.elapsed() < boot {
+                            continue;
+                        }
+                        let (tlv_type, value) = take_frame(&mut tunneled).unwrap();
+                        let reply = match CtlToUi::try_from(tlv_type).unwrap() {
+                            CtlToUi::Ping => frame(UiToCtl::Pong, &value),
+                            CtlToUi::GetVersion => frame(UiToCtl::Version, &[0, 0, 0, 7]),
+                            other => panic!("unexpected {other:?}"),
+                        };
+                        port.write_all(&frame(MgmtToCtl::FromUi, &reply)).await.unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Connect to a fake device and run `test`, failing if it takes too long.
+    async fn with_device<T>(boot: Duration, test: impl AsyncFnOnce(CtlCore<TestPort>) -> T) -> T {
+        let (host, device) = tokio::io::duplex(4096);
+        tokio::select! {
+            r = tokio::time::timeout(Duration::from_secs(8), test(CtlCore::new(TestPort(host)))) => {
+                r.expect("command hung")
+            }
+            _ = fake_device(device, boot) => unreachable!(),
+        }
+    }
+
+    #[tokio::test]
+    async fn command_works_after_waiting_for_ui_to_boot() {
+        with_device(Duration::from_millis(600), async |mut core| {
+            assert!(wait_for_ui_ready(&mut core).await);
+            assert_eq!(core.get_version().await.unwrap(), 7);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn command_sent_before_ui_boots_is_never_answered() {
+        with_device(Duration::from_millis(600), async |mut core| {
+            let reply = tokio::time::timeout(Duration::from_secs(2), core.get_version()).await;
+            assert!(reply.is_err(), "expected no reply, got {reply:?}");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn waiting_gives_up_if_ui_never_answers() {
+        with_device(Duration::from_secs(60), async |mut core| {
+            assert!(!wait_for_ui_ready(&mut core).await);
+        })
+        .await;
+    }
 }

@@ -211,6 +211,24 @@ async fn ctl_ui_ping() {
 }
 
 #[tokio::test]
+async fn ctl_ui_ping_sync_discards_stale_pongs() {
+    device_test(|mut ctl| async move {
+        let mut stale = crate::shared::SYNC_WORD.to_vec();
+        stale.extend_from_slice(&crate::shared::Tlv::encode(
+            crate::shared::CtlToUi::Ping,
+            b"old",
+        ));
+        ctl.write_tlv_raw(crate::shared::CtlToMgmt::ToUi, &stale)
+            .await
+            .unwrap();
+        ctl.ui_ping_sync(b"new").await.unwrap();
+        // The next command must see its own reply, not a leftover pong.
+        assert_eq!(ctl.get_version().await.unwrap(), 0xffffffff);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn ctl_net_ping() {
     device_test(|mut ctl| async move {
         ctl.net_ping(b"hello net").await.unwrap();
