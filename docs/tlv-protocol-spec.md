@@ -313,6 +313,8 @@ Messages from NET to UI over the direct audio link.
 |-------|----------------|-------------------------------------------------|--------------------------|
 | 0x70  | CircularPing   | Arbitrary echo data                              | Test/debug               |
 | 0x71  | AudioFrame     | 1 byte channel_id + SFrame ciphertext            | Audio for playback       |
+| 0x72  | WifiStatus     | 1 byte (0=disconnected, 1=connected)             | WiFi connection state    |
+| 0x73  | MoqStatus      | 1 byte (0=not ready, 1=ready)                    | MoQ session state        |
 
 ## 7. Payload Formats
 
