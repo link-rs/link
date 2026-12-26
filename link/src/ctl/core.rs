@@ -790,7 +790,7 @@ impl<P: CtlPort> CtlCore<P> {
                 actual: tlv.value.len(),
             });
         }
-        Ok(u32::from_le_bytes([
+        Ok(u32::from_be_bytes([
             tlv.value[0],
             tlv.value[1],
             tlv.value[2],
@@ -800,7 +800,7 @@ impl<P: CtlPort> CtlCore<P> {
 
     /// Set the version stored in UI chip EEPROM.
     pub async fn set_version(&mut self, version: u32) -> Result<(), CtlError> {
-        self.write_tlv_ui(CtlToUi::SetVersion, &version.to_le_bytes())
+        self.write_tlv_ui(CtlToUi::SetVersion, &version.to_be_bytes())
             .await?;
         let tlv = self.read_tlv_ui_skip_log().await?;
         if tlv.tlv_type != UiToCtl::Ack {
