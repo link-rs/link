@@ -2,7 +2,7 @@
 //!
 //! This module provides async flashing methods for CtlCore. It requires the `ctl` feature.
 
-use super::core::CtlCore;
+use super::core::{CtlCore, CtlError};
 use super::port::{CtlPort, SetBaudRate, SetTimeout};
 use super::stm::{self, Bootloader};
 use crate::shared::chip_config::stm32::f072::{
@@ -108,6 +108,8 @@ impl core::fmt::Display for FlashPhase {
 pub enum FlashError<E> {
     /// Bootloader protocol error.
     Bootloader(stm::Error<E>),
+    /// MGMT did not carry out a step needed before talking to the bootloader.
+    Setup { step: &'static str, error: CtlError },
     /// Verification failed - data read back doesn't match what was written.
     VerifyFailed {
         address: u32,
@@ -1071,30 +1073,39 @@ impl<P: CtlPort<Error = std::io::Error>> CtlCore<P> {
         D: Fn(u64) -> Fut,
         Fut: core::future::Future<Output = ()>,
     {
-        // Switch MGMT-UI UART to bootloader baud rate (115200)
-        let _ = self
-            .set_ui_baud_rate(uart_config::STM32_BOOTLOADER.baudrate)
-            .await;
+        // Stop at the first failed step, but always run the cleanup below.
+        let result = async {
+            let setup = |step| move |error| FlashError::Setup { step, error };
 
-        // Drain any stale data from buffers to prevent contamination
-        // when tunneling UI bootloader commands through MGMT.
-        self.drain();
+            // Switch MGMT-UI UART to bootloader baud rate (115200)
+            self.set_ui_baud_rate(uart_config::STM32_BOOTLOADER.baudrate)
+                .await
+                .map_err(setup("set UI baud rate"))?;
 
-        // Hold NET chip in reset during UI flashing to avoid interference
-        let _ = self.hold_net_reset().await;
+            // Drain any stale data from buffers to prevent contamination
+            // when tunneling UI bootloader commands through MGMT.
+            self.drain();
 
-        // Reset UI chip into bootloader mode
-        let _ = self.reset_ui_to_bootloader(&delay_ms).await;
+            // Hold NET chip in reset during UI flashing to avoid interference
+            self.hold_net_reset()
+                .await
+                .map_err(setup("hold NET in reset"))?;
 
-        // Wait for bootloader to start before attempting init.
-        // The STM32 bootloader's 0x7F auto-baud init must only be sent once —
-        // a second 0x7F is interpreted as a command byte, corrupting state.
-        delay_ms(crate::timing::reset::STM32_INITIAL_STABILIZATION_MS).await;
+            // Reset UI chip into bootloader mode
+            self.reset_ui_to_bootloader(&delay_ms)
+                .await
+                .map_err(setup("reset UI to bootloader"))?;
 
-        // Flash the firmware (init + erase + write + verify)
-        let result = self
-            .flash_ui_in_bootloader_mode(firmware, verify, &mut progress)
-            .await;
+            // Wait for bootloader to start before attempting init.
+            // The STM32 bootloader's 0x7F auto-baud init must only be sent once —
+            // a second 0x7F is interpreted as a command byte, corrupting state.
+            delay_ms(crate::timing::reset::STM32_INITIAL_STABILIZATION_MS).await;
+
+            // Flash the firmware (init + erase + write + verify)
+            self.flash_ui_in_bootloader_mode(firmware, verify, &mut progress)
+                .await
+        }
+        .await;
 
         // Always reset UI chip back to user mode
         let _ = self.reset_ui_to_user(&delay_ms).await;
