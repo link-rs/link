@@ -477,8 +477,8 @@ where
             BaudRateChange::None
         }
         CtlToMgmt::SetUiBaudRate => {
-            // Parse 4-byte LE u32 baud rate
-            let baud_rate = u32::from_le_bytes([
+            // Parse 4-byte BE u32 baud rate
+            let baud_rate = u32::from_be_bytes([
                 tlv.value.get(0).copied().unwrap_or(0),
                 tlv.value.get(1).copied().unwrap_or(0),
                 tlv.value.get(2).copied().unwrap_or(0),
@@ -568,7 +568,7 @@ mod tests {
         let test = async {
             for baud in [STM32_BOOTLOADER.baudrate, MGMT_UI.baudrate] {
                 ctl_tx
-                    .write_tlv(CtlToMgmt::SetUiBaudRate, &baud.to_le_bytes())
+                    .write_tlv(CtlToMgmt::SetUiBaudRate, &baud.to_be_bytes())
                     .await
                     .unwrap();
                 let ack: Tlv<MgmtToCtl> = ctl_rx.read_tlv().await.unwrap().unwrap();
