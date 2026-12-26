@@ -755,6 +755,22 @@ impl<P: CtlPort> CtlCore<P> {
         Ok(())
     }
 
+    /// Ping the UI chip, skipping everything received before the matching pong.
+    ///
+    /// Unlike `ui_ping`, late replies to earlier pings are discarded, so none are
+    /// left to be mistaken for the reply to the next command. This has no overall
+    /// time limit: UI logs keep restarting the port's read timeout, so the caller
+    /// must apply one.
+    pub async fn ui_ping_sync(&mut self, data: &[u8]) -> Result<(), CtlError> {
+        self.write_tlv_ui(CtlToUi::Ping, data).await?;
+        loop {
+            let tlv = self.read_tlv_ui().await?;
+            if tlv.tlv_type == UiToCtl::Pong && tlv.value.as_slice() == data {
+                return Ok(());
+            }
+        }
+    }
+
     pub async fn ping_ui_until_pong(&mut self) -> Result<(), CtlError> {
         let ping_data = b"hello";
         // Need to wait for net to stop dumping logs
