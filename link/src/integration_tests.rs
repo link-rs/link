@@ -355,6 +355,20 @@ async fn set_and_get_sframe_key() {
 }
 
 #[tokio::test]
+async fn set_and_get_extra_random() {
+    device_test(|mut ctl| async move {
+        assert_eq!(ctl.get_extra_random().await.unwrap(), [0xff; 16]);
+        let key = [0xaa; 16];
+        let data: [u8; 16] = core::array::from_fn(|i| i as u8);
+        ctl.set_sframe_key(&key).await.unwrap();
+        ctl.set_extra_random(&data).await.unwrap();
+        assert_eq!(ctl.get_extra_random().await.unwrap(), data);
+        assert_eq!(ctl.get_sframe_key().await.unwrap(), key);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn get_device_id_default() {
     device_test(|mut ctl| async move {
         assert_eq!(ctl.get_device_id().await.unwrap(), [0xff; 4]);

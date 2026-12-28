@@ -282,6 +282,10 @@ pub enum CtlToUi {
     GetDeviceId,
     /// Set the device ID stored in EEPROM (4 bytes)
     SetDeviceId,
+    /// Get the extra random data stored in EEPROM (returns ExtraRandom)
+    GetExtraRandom,
+    /// Set the extra random data stored in EEPROM (16 bytes)
+    SetExtraRandom,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, IntoPrimitive, TryFromPrimitive)]
@@ -321,6 +325,8 @@ pub enum UiToCtl {
     AudioFrameUnprotected,
     /// Device ID stored in EEPROM (4 bytes)
     DeviceId,
+    /// Extra random data stored in EEPROM (16 bytes)
+    ExtraRandom,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, IntoPrimitive, TryFromPrimitive)]

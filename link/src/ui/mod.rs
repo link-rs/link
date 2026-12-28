@@ -595,6 +595,32 @@ async fn handle_mgmt<M, N, I, D, B, const PLAYBACK_N: usize>(
             }
             to_mgmt.must_write_tlv(UiToCtl::Ack, &[]).await;
         }
+        // The extra random data is secret. Never log it.
+        CtlToUi::GetExtraRandom => {
+            info!("ui: get extra random");
+            let mut eeprom = Eeprom::new(i2c, delay);
+            let Ok(data) = eeprom.get_extra_random() else {
+                info!("ui: failed to read extra random from EEPROM");
+                to_mgmt.must_write_tlv(UiToCtl::Error, b"eeprom").await;
+                return;
+            };
+            to_mgmt.must_write_tlv(UiToCtl::ExtraRandom, &data).await;
+        }
+        CtlToUi::SetExtraRandom => {
+            info!("ui: set extra random");
+            let Ok(data) = <[u8; 16]>::try_from(tlv.value.as_slice()) else {
+                info!("ui: invalid extra random length: {}", tlv.value.len());
+                to_mgmt.must_write_tlv(UiToCtl::Error, b"length").await;
+                return;
+            };
+            let mut eeprom = Eeprom::new(i2c, delay);
+            if eeprom.set_extra_random(&data).is_err() {
+                info!("ui: failed to write extra random to EEPROM");
+                to_mgmt.must_write_tlv(UiToCtl::Error, b"eeprom").await;
+                return;
+            }
+            to_mgmt.must_write_tlv(UiToCtl::Ack, &[]).await;
+        }
         CtlToUi::SetLoopback => {
             let mode_byte = tlv.value.first().copied().unwrap_or(0);
             let mode = UiLoopbackMode::try_from(mode_byte).unwrap_or(UiLoopbackMode::Off);

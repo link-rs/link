@@ -5,7 +5,7 @@ use embedded_hal::i2c::I2c;
 
 /// EEPROM storage for persistent data.
 ///
-/// Provides access to version, device ID and SFrame key fields stored in I2C EEPROM.
+/// Provides access to version, device ID, SFrame key and extra random fields stored in I2C EEPROM.
 /// Holds mutable references to shared I2C bus and delay.
 pub struct Eeprom<'a, I, D> {
     i2c: &'a mut I,
@@ -21,6 +21,7 @@ where
     const VERSION_OFFSET: u8 = 0;
     const DEVICE_ID_OFFSET: u8 = 4;
     const SFRAME_KEY_OFFSET: u8 = 16;
+    const EXTRA_RANDOM_OFFSET: u8 = 32;
     const WRITE_DELAY_NS: u32 = 10_000_000;
 
     /// Create a new EEPROM interface from shared I2C and delay references.
@@ -82,13 +83,32 @@ where
         Ok(())
     }
 
+    /// Read the extra random field (16 bytes at offset 32).
+    pub fn get_extra_random(&mut self) -> Result<[u8; 16], I::Error> {
+        let mut buf = [0u8; 16];
+        self.i2c
+            .write_read(Self::I2C_ADDR, &[Self::EXTRA_RANDOM_OFFSET], &mut buf)?;
+        Ok(buf)
+    }
+
+    /// Write the extra random field (16 bytes at offset 32).
+    pub fn set_extra_random(&mut self, data: &[u8; 16]) -> Result<(), I::Error> {
+        let mut write_data = [0u8; 17];
+        write_data[0] = Self::EXTRA_RANDOM_OFFSET;
+        write_data[1..].copy_from_slice(data);
+        self.i2c.write(Self::I2C_ADDR, &write_data)?;
+        self.delay.delay_ns(Self::WRITE_DELAY_NS);
+        Ok(())
+    }
+
     /// Clear all stored configuration (reset to factory defaults).
     ///
-    /// Sets version to 0, and device ID and SFrame key to all zeros.
+    /// Sets version to 0, and device ID, SFrame key and extra random to all zeros.
     pub fn clear(&mut self) -> Result<(), I::Error> {
         self.set_version(0)?;
         self.set_device_id(&[0x00; 4])?;
         self.set_sframe_key(&[0x00; 16])?;
+        self.set_extra_random(&[0x00; 16])?;
         Ok(())
     }
 }
@@ -162,6 +182,20 @@ mod tests {
         eeprom.set_sframe_key(&key).unwrap();
         assert_eq!(eeprom.get_version().unwrap(), 0xdeadbeef);
         assert_eq!(eeprom.get_sframe_key().unwrap(), key);
+    }
+
+    #[test]
+    fn extra_random_independent_of_sframe_key_and_cleared() {
+        let mut i2c = mock_i2c_with_eeprom();
+        let mut delay = MockDelay;
+        let mut eeprom = Eeprom::new(&mut i2c, &mut delay);
+        assert_eq!(eeprom.get_extra_random().unwrap(), [0xff; 16]);
+        eeprom.set_sframe_key(&[0xaa; 16]).unwrap();
+        eeprom.set_extra_random(&[0x55; 16]).unwrap();
+        assert_eq!(eeprom.get_sframe_key().unwrap(), [0xaa; 16]);
+        assert_eq!(eeprom.get_extra_random().unwrap(), [0x55; 16]);
+        eeprom.clear().unwrap();
+        assert_eq!(eeprom.get_extra_random().unwrap(), [0; 16]);
     }
 
     #[test]

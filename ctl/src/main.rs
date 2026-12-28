@@ -121,24 +121,24 @@ fn parse_number(input: &str) -> Result<u64, String> {
     u64::from_str_radix(digits, radix).map_err(|_| "number does not fit in 64 bits".into())
 }
 
-/// Parse an SFrame key, which is exactly 32 hex digits. A short key is an error
-/// and not padded, as it is most likely a typing mistake.
-fn parse_sframe_key(input: &str) -> Result<[u8; 16], String> {
+/// Parse 16 bytes, such as a key, from exactly 32 hex digits. A short value is
+/// an error and not padded, as it is most likely a typing mistake.
+fn parse_16_bytes(input: &str) -> Result<[u8; 16], String> {
     const DIGITS: usize = 32;
     if let Some(c) = input.chars().find(|c| !c.is_ascii_hexdigit()) {
         return Err(format!(
-            "SFrame key must be exactly {DIGITS} hex digits (16 bytes) with no 0x, but it has the character {c:?}"
+            "must be exactly {DIGITS} hex digits (16 bytes) with no 0x, but it has the character {c:?}"
         ));
     }
     if input.len() != DIGITS {
         return Err(format!(
-            "SFrame key must be exactly {DIGITS} hex digits (16 bytes), but it has {}",
+            "must be exactly {DIGITS} hex digits (16 bytes), but it has {}",
             input.len()
         ));
     }
-    let mut key = [0; 16];
-    hex::decode_to_slice(input, &mut key).map_err(|e| e.to_string())?;
-    Ok(key)
+    let mut bytes = [0; 16];
+    hex::decode_to_slice(input, &mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
 }
 
 fn parse_command(input: &str) -> Result<Command, String> {
@@ -264,6 +264,13 @@ enum UiAction {
     /// Get or set the SFrame encryption key, 32 hex digits (16 bytes)
     #[command(name = "sframe-key")]
     SFrameKey {
+        #[command(subcommand)]
+        action: Option<GetSetHex>,
+    },
+
+    /// Get or set the extra random data, 32 hex digits (16 bytes)
+    #[command(name = "extra-random")]
+    ExtraRandom {
         #[command(subcommand)]
         action: Option<GetSetHex>,
     },
@@ -473,9 +480,9 @@ enum GetSetHex {
     /// Get the current value
     #[default]
     Get,
-    /// Set a new key, exactly 32 hex digits
+    /// Set a new value, exactly 32 hex digits
     Set {
-        #[arg(value_parser = parse_sframe_key)]
+        #[arg(value_parser = parse_16_bytes)]
         value: [u8; 16],
     },
 }
@@ -1371,6 +1378,35 @@ mod tests {
     }
 
     #[test]
+    fn extra_random_commands() {
+        let data = "000102030405060708090a0b0c0d0e0f";
+        let cli = Cli::try_parse_from(["ctl", "ui", "extra-random", "set", data]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Ui {
+                action: UiAction::ExtraRandom {
+                    action: Some(GetSetHex::Set { value })
+                }
+            }) if hex::encode(value) == data
+        ));
+        assert!(Cli::try_parse_from(["ctl", "ui", "extra-random", "set", &data[1..]]).is_err());
+        for args in [
+            vec!["ctl", "ui", "extra-random"],
+            vec!["ctl", "ui", "extra-random", "get"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert!(matches!(
+                cli.command,
+                Some(Command::Ui {
+                    action: UiAction::ExtraRandom {
+                        action: None | Some(GetSetHex::Get)
+                    }
+                })
+            ));
+        }
+    }
+
+    #[test]
     fn sframe_key_needs_32_hex_digits() {
         let key = "00112233445566778899aabbccddeeFF";
         let cli = Cli::try_parse_from(["ctl", "ui", "sframe-key", "set", key]).unwrap();
@@ -1392,7 +1428,7 @@ mod tests {
             (33, format!("{key}0")),
             (34, format!("{key}00")),
         ] {
-            let error = parse_sframe_key(&input).unwrap_err();
+            let error = parse_16_bytes(&input).unwrap_err();
             assert!(error.contains("exactly 32 hex digits"), "{error}");
             assert!(error.ends_with(&format!("it has {digits}")), "{error}");
         }
@@ -1403,7 +1439,7 @@ mod tests {
             key.replace('0', "\u{e9}"),
             format!("{} ", &key[1..]),
         ] {
-            let error = parse_sframe_key(&input).unwrap_err();
+            let error = parse_16_bytes(&input).unwrap_err();
             assert!(error.contains("exactly 32 hex digits"), "{error}");
             assert!(error.contains("character"), "{error}");
         }

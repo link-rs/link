@@ -246,6 +246,8 @@ Messages from CTL to UI chip (tunneled through MGMT).
 | 0x29  | RepaintStack | (empty)                  | Ack                          |
 | 0x3D  | GetDeviceId  | (empty)                  | DeviceId                     |
 | 0x3E  | SetDeviceId  | 4 bytes (device ID)      | Ack                          |
+| 0x3F  | GetExtraRandom | (empty)                | ExtraRandom                  |
+| 0x40  | SetExtraRandom | 16 bytes (random data) | Ack                          |
 
 ### 6.4 UiToCtl (0x3X)
 
@@ -263,6 +265,7 @@ Messages from UI chip to CTL (forwarded through MGMT via MgmtToCtl::FromUi).
 | 0x37  | Log          | UTF-8 log text                | Unsolicited debug log               |
 | 0x38  | StackInfo    | JSON-serialized StackInfo | Response to GetStackInfo            |
 | 0x42  | DeviceId     | 4 bytes (device ID)           | Response to GetDeviceId             |
+| 0x43  | ExtraRandom  | 16 bytes (random data)        | Response to GetExtraRandom          |
 
 ### 6.5 CtlToNet (0x4X)
 
@@ -411,6 +414,13 @@ encryption. Stored in UI chip EEPROM.
 4 opaque bytes, sent and stored in the order given. Stored in UI chip EEPROM at
 offset 4. Reads as `FF FF FF FF` on a blank EEPROM; `ClearStorage` resets it to
 zeros. On failure UI replies `Error` with `length` or `eeprom`.
+
+### 7.8.2 Extra Random
+
+16 opaque bytes, sent and stored in the order given. Secret random data that UI
+can add to the seed of its random number generator. Stored in UI chip EEPROM.
+`ClearStorage` resets it to zeros. On failure UI replies `Error` with `length`
+or `eeprom`.
 
 ### 7.9 Baud Rate
 

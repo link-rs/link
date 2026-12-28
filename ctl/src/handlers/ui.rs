@@ -242,6 +242,18 @@ pub async fn handle_ui(
                 Ok(())
             }
         },
+        UiAction::ExtraRandom { action } => match action.unwrap_or_default() {
+            GetSetHex::Get => {
+                let data = core.get_extra_random().await?;
+                println!("{}", hex::encode(data));
+                Ok(())
+            }
+            GetSetHex::Set { value } => {
+                core.set_extra_random(&value).await?;
+                println!("Extra random set to {}", hex::encode(value));
+                Ok(())
+            }
+        },
         UiAction::DeviceId { action } => match action.unwrap_or_default() {
             GetSetNumber::Get => {
                 let device_id = core.get_device_id().await?;
