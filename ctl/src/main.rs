@@ -104,6 +104,23 @@ struct ReplCli {
     command: Command,
 }
 
+/// Parse a decimal number, or a hex number that starts with 0x, of any number
+/// of digits that fits in a u64.
+fn parse_number(input: &str) -> Result<u64, String> {
+    let hex = input
+        .strip_prefix("0x")
+        .or_else(|| input.strip_prefix("0X"));
+    let (digits, radix) = match hex {
+        Some(digits) => (digits, 16),
+        None => (input, 10),
+    };
+    // from_str_radix also allows a leading +
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return Err("expected a decimal number, or a hex number starting with 0x".into());
+    }
+    u64::from_str_radix(digits, radix).map_err(|_| "number does not fit in 64 bits".into())
+}
+
 fn parse_command(input: &str) -> Result<Command, String> {
     let args = shlex::split(input).ok_or("Unterminated quote or escape in command")?;
     ReplCli::try_parse_from(std::iter::once(String::new()).chain(args))
@@ -231,11 +248,11 @@ enum UiAction {
         action: Option<GetSetHex>,
     },
 
-    /// Get or set the device ID (4 bytes, as 8 hex characters)
+    /// Get or set the device ID, a decimal number or a hex number starting with 0x
     #[command(name = "device-id")]
     DeviceId {
         #[command(subcommand)]
-        action: Option<GetSetHex>,
+        action: Option<GetSetNumber>,
     },
 
     /// Get or set the UI audio loopback mode
@@ -438,6 +455,18 @@ enum GetSetHex {
     Get,
     /// Set a new hex value
     Set { value: String },
+}
+
+#[derive(Debug, Clone, Default, Subcommand)]
+enum GetSetNumber {
+    /// Get the current value
+    #[default]
+    Get,
+    /// Set a new value, in decimal or in hex starting with 0x
+    Set {
+        #[arg(value_parser = parse_number)]
+        value: u64,
+    },
 }
 
 #[derive(Debug, Clone, Default, Subcommand)]
@@ -1260,15 +1289,17 @@ mod tests {
 
     #[test]
     fn device_id_commands() {
-        let cli = Cli::try_parse_from(["ctl", "ui", "device-id", "set", "0123abcd"]).unwrap();
+        let cli = Cli::try_parse_from(["ctl", "ui", "device-id", "set", "0x0123abcd"]).unwrap();
         assert!(matches!(
             cli.command,
             Some(Command::Ui {
                 action: UiAction::DeviceId {
-                    action: Some(GetSetHex::Set { value })
+                    action: Some(GetSetNumber::Set { value: 0x0123abcd })
                 }
-            }) if value == "0123abcd"
+            })
         ));
+        // hex digits without 0x must not be guessed to be hex
+        assert!(Cli::try_parse_from(["ctl", "ui", "device-id", "set", "0123abcd"]).is_err());
         for args in [
             vec!["ctl", "ui", "device-id"],
             vec!["ctl", "ui", "device-id", "get"],
@@ -1278,10 +1309,41 @@ mod tests {
                 cli.command,
                 Some(Command::Ui {
                     action: UiAction::DeviceId {
-                        action: None | Some(GetSetHex::Get)
+                        action: None | Some(GetSetNumber::Get)
                     }
                 })
             ));
+        }
+    }
+
+    #[test]
+    fn parse_number_decimal_and_hex() {
+        for (input, expected) in [
+            ("0", 0),
+            ("1", 1),
+            ("0x1", 1),
+            ("00000001", 1),
+            ("0x000000000000000000001", 1),
+            ("10", 10),
+            ("0x10", 16),
+            ("0XaBcD", 0xabcd),
+            ("18446744073709551615", u64::MAX),
+            ("0xffffffffffffffff", u64::MAX),
+        ] {
+            assert_eq!(parse_number(input), Ok(expected), "{input}");
+        }
+        for input in [
+            "",
+            "0x",
+            "abcd",
+            "-1",
+            "+1",
+            "0x+1",
+            "1.5",
+            "18446744073709551616",
+            "0x10000000000000000",
+        ] {
+            assert!(parse_number(input).is_err(), "{input}");
         }
     }
 

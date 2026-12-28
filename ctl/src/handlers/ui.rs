@@ -3,8 +3,9 @@
 use super::Core;
 use crate::{
     AudioAction, AudioReceivedPathAction, AudioTransmitModeAction, BlasterPattern, CaptureMode,
-    CaptureReceiveMode, CaptureTransmitMode, GetSetHex, GetSetU32, LogsAction, LoopbackAction,
-    MonitorTarget, PinAction, PinLevel, PlayMode, ResetAction, StackAction, UiAction, VolumeAction,
+    CaptureReceiveMode, CaptureTransmitMode, GetSetHex, GetSetNumber, GetSetU32, LogsAction,
+    LoopbackAction, MonitorTarget, PinAction, PinLevel, PlayMode, ResetAction, StackAction,
+    UiAction, VolumeAction,
 };
 use indicatif::{ProgressBar, ProgressStyle};
 use link::ctl::SetTimeout;
@@ -243,15 +244,19 @@ pub async fn handle_ui(
             }
         },
         UiAction::DeviceId { action } => match action.unwrap_or_default() {
-            GetSetHex::Get => {
+            GetSetNumber::Get => {
                 let device_id = core.get_device_id().await?;
-                println!("{}", hex::encode(device_id));
+                // with 0x, so that it can be given back to set
+                println!("0x{}", hex::encode(device_id));
                 Ok(())
             }
-            GetSetHex::Set { value } => {
-                let device_id = hex::decode(&value).map_err(|_| "Invalid hex string")?;
-                core.set_device_id(&device_id).await?;
-                println!("Device ID set to {}", value);
+            GetSetNumber::Set { value } => {
+                // The protocol and the EEPROM only have 4 bytes for the device ID
+                let device_id = u32::try_from(value).map_err(|_| {
+                    format!("device ID {value:#x} is too big, the device can only store 32 bits")
+                })?;
+                core.set_device_id(&device_id.to_be_bytes()).await?;
+                println!("Device ID set to {device_id:#010x}");
                 Ok(())
             }
         },
