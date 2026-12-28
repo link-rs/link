@@ -69,6 +69,10 @@ run "ui version get" "42" "$CTL" ui version get
 "$CTL" ui sframe-key set 00112233445566778899aabbccddeeff >/dev/null 2>&1
 run "ui sframe-key get" "00112233445566778899aabbccddeeff" "$CTL" ui sframe-key get
 
+# extra-random round-trip
+"$CTL" ui extra-random set 0f1e2d3c4b5a69788796a5b4c3d2e1f0 >/dev/null 2>&1
+run "ui extra-random get" "0f1e2d3c4b5a69788796a5b4c3d2e1f0" "$CTL" ui extra-random get
+
 # device-id round-trip
 "$CTL" ui device-id set 0x0123abcd >/dev/null 2>&1
 run "ui device-id get" "0x0123abcd" "$CTL" ui device-id get
