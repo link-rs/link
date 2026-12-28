@@ -237,9 +237,8 @@ pub async fn handle_ui(
                 Ok(())
             }
             GetSetHex::Set { value } => {
-                let key_bytes = hex::decode(&value).map_err(|_| "Invalid hex string")?;
-                core.set_sframe_key(&key_bytes).await?;
-                println!("SFrame key set to {}", value);
+                core.set_sframe_key(&value).await?;
+                println!("SFrame key set to {}", hex::encode(value));
                 Ok(())
             }
         },

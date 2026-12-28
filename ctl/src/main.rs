@@ -121,6 +121,26 @@ fn parse_number(input: &str) -> Result<u64, String> {
     u64::from_str_radix(digits, radix).map_err(|_| "number does not fit in 64 bits".into())
 }
 
+/// Parse an SFrame key, which is exactly 32 hex digits. A short key is an error
+/// and not padded, as it is most likely a typing mistake.
+fn parse_sframe_key(input: &str) -> Result<[u8; 16], String> {
+    const DIGITS: usize = 32;
+    if let Some(c) = input.chars().find(|c| !c.is_ascii_hexdigit()) {
+        return Err(format!(
+            "SFrame key must be exactly {DIGITS} hex digits (16 bytes) with no 0x, but it has the character {c:?}"
+        ));
+    }
+    if input.len() != DIGITS {
+        return Err(format!(
+            "SFrame key must be exactly {DIGITS} hex digits (16 bytes), but it has {}",
+            input.len()
+        ));
+    }
+    let mut key = [0; 16];
+    hex::decode_to_slice(input, &mut key).map_err(|e| e.to_string())?;
+    Ok(key)
+}
+
 fn parse_command(input: &str) -> Result<Command, String> {
     let args = shlex::split(input).ok_or("Unterminated quote or escape in command")?;
     ReplCli::try_parse_from(std::iter::once(String::new()).chain(args))
@@ -241,7 +261,7 @@ enum UiAction {
         action: Option<GetSetU32>,
     },
 
-    /// Get or set the SFrame encryption key
+    /// Get or set the SFrame encryption key, 32 hex digits (16 bytes)
     #[command(name = "sframe-key")]
     SFrameKey {
         #[command(subcommand)]
@@ -453,8 +473,11 @@ enum GetSetHex {
     /// Get the current value
     #[default]
     Get,
-    /// Set a new hex value
-    Set { value: String },
+    /// Set a new key, exactly 32 hex digits
+    Set {
+        #[arg(value_parser = parse_sframe_key)]
+        value: [u8; 16],
+    },
 }
 
 #[derive(Debug, Clone, Default, Subcommand)]
@@ -1344,6 +1367,45 @@ mod tests {
             "0x10000000000000000",
         ] {
             assert!(parse_number(input).is_err(), "{input}");
+        }
+    }
+
+    #[test]
+    fn sframe_key_needs_32_hex_digits() {
+        let key = "00112233445566778899aabbccddeeFF";
+        let cli = Cli::try_parse_from(["ctl", "ui", "sframe-key", "set", key]).unwrap();
+        let Some(Command::Ui {
+            action:
+                UiAction::SFrameKey {
+                    action: Some(GetSetHex::Set { value }),
+                },
+        }) = cli.command
+        else {
+            panic!("not a set sframe-key command");
+        };
+        assert_eq!(hex::encode(value), key.to_lowercase());
+
+        for (digits, input) in [
+            (0, String::new()),
+            (1, "1".into()),
+            (31, key[1..].into()),
+            (33, format!("{key}0")),
+            (34, format!("{key}00")),
+        ] {
+            let error = parse_sframe_key(&input).unwrap_err();
+            assert!(error.contains("exactly 32 hex digits"), "{error}");
+            assert!(error.ends_with(&format!("it has {digits}")), "{error}");
+        }
+        for input in [
+            format!("0x{key}"),
+            format!("0x{}", &key[2..]),
+            key.replace('0', "g"),
+            key.replace('0', "\u{e9}"),
+            format!("{} ", &key[1..]),
+        ] {
+            let error = parse_sframe_key(&input).unwrap_err();
+            assert!(error.contains("exactly 32 hex digits"), "{error}");
+            assert!(error.contains("character"), "{error}");
         }
     }
 
