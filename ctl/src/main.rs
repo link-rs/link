@@ -141,6 +141,27 @@ fn parse_16_bytes(input: &str) -> Result<[u8; 16], String> {
     Ok(bytes)
 }
 
+/// Check the host name or IP address of an NTP server. It can be empty, which
+/// makes NET use its default server.
+fn parse_ntp_server(input: &str) -> Result<String, String> {
+    let is_name = input.len() <= 253
+        && input
+            .strip_suffix('.')
+            .unwrap_or(input)
+            .split('.')
+            .all(|label| {
+                (1..=63).contains(&label.len())
+                    && label
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            });
+    if input.is_empty() || is_name || input.parse::<std::net::IpAddr>().is_ok() {
+        Ok(input.into())
+    } else {
+        Err("expected a host name or IP address, with no port or ntp://".into())
+    }
+}
+
 fn parse_command(input: &str) -> Result<Command, String> {
     let args = shlex::split(input).ok_or("Unterminated quote or escape in command")?;
     ReplCli::try_parse_from(std::iter::once(String::new()).chain(args))
@@ -523,6 +544,21 @@ enum GetSetString {
     Set { value: String },
 }
 
+#[derive(Debug, Clone, Default, Subcommand)]
+enum GetSetNtpServer {
+    /// Get the current value
+    #[default]
+    Get,
+    /// Set a new server, used the next time that NET boots
+    Set {
+        /// Host name or IP address, or "" to use the default server
+        #[arg(value_parser = parse_ntp_server)]
+        value: String,
+    },
+    /// Clear the server, so that NET uses its default the next time it boots
+    Clear,
+}
+
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 enum Language {
     #[value(name = "en-US")]
@@ -690,6 +726,13 @@ enum NetAction {
     RelayUrl {
         #[command(subcommand)]
         action: Option<GetSetString>,
+    },
+
+    /// Get or set the NTP server that NET gets the time from
+    #[command(name = "ntp-server")]
+    NtpServer {
+        #[command(subcommand)]
+        action: Option<GetSetNtpServer>,
     },
 
     /// Set loopback mode: off (normal PTT), raw (local bypass), moq (hear own audio via relay)
@@ -1442,6 +1485,62 @@ mod tests {
             let error = parse_16_bytes(&input).unwrap_err();
             assert!(error.contains("exactly 32 hex digits"), "{error}");
             assert!(error.contains("character"), "{error}");
+        }
+    }
+
+    #[test]
+    fn ntp_server_commands() {
+        for server in [
+            "time.nist.gov",
+            "pool.ntp.org.",
+            "localhost",
+            "192.0.2.10",
+            "2001:db8::1",
+            "",
+        ] {
+            let cli = Cli::try_parse_from(["ctl", "net", "ntp-server", "set", server]).unwrap();
+            assert!(matches!(
+                cli.command,
+                Some(Command::Net {
+                    action: NetAction::NtpServer {
+                        action: Some(GetSetNtpServer::Set { value })
+                    }
+                }) if value == server
+            ));
+        }
+        for server in [
+            "ntp://time.nist.gov",
+            "time.nist.gov:123",
+            "[2001:db8::1]",
+            "time nist gov",
+            "time..gov",
+            ".",
+            &"a.".repeat(127),
+            &"a".repeat(64),
+        ] {
+            assert!(parse_ntp_server(server).is_err(), "{server}");
+        }
+        let cli = Cli::try_parse_from(["ctl", "net", "ntp-server", "clear"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Net {
+                action: NetAction::NtpServer {
+                    action: Some(GetSetNtpServer::Clear)
+                }
+            })
+        ));
+        for args in [
+            vec!["ctl", "net", "ntp-server"],
+            vec!["ctl", "net", "ntp-server", "get"],
+        ] {
+            assert!(matches!(
+                Cli::try_parse_from(args).unwrap().command,
+                Some(Command::Net {
+                    action: NetAction::NtpServer {
+                        action: None | Some(GetSetNtpServer::Get)
+                    }
+                })
+            ));
         }
     }
 
