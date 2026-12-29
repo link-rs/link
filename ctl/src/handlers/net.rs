@@ -2,16 +2,83 @@
 
 use super::Core;
 use crate::{
-    BlasterPattern, GetSetI64, GetSetString, LanguageAction, LogsAction, NetAction,
-    NetBlasterAction, NetLoopbackAction, PinAction, PinLevel, ResetAction, WifiAction,
+    BlasterPattern, GetSetI64, GetSetNtpServer, GetSetString, LanguageAction, LogsAction,
+    NetAction, NetBlasterAction, NetLoopbackAction, PinAction, PinLevel, ResetAction, WifiAction,
 };
 use indicatif::{ProgressBar, ProgressStyle};
 use link::ctl::ProgressCallbacks;
 use link::ctl::flash::StdDelay;
-use link::{NetLoopbackMode, Pin, PinValue};
+use link::{
+    CtlToMgmt, HEADER_SIZE, MAX_VALUE_SIZE, MgmtToCtl, NetLoopbackMode, NetToCtl, Pin, PinValue,
+    SYNC_WORD, decode_header_bytes, encode_header_bytes,
+};
 use rand::Rng;
 use std::io::Write;
 use std::time::Duration;
+
+// Messages that are not in `CtlToNet` and `NetToCtl` of the link crate. These
+// follow the last values there, and the NET firmware has the same values in
+// mgmt_link_handler.cc.
+const GET_NTP_SERVER: u16 = 0x5A;
+const SET_NTP_SERVER: u16 = 0x5B;
+const NTP_SERVER: u16 = 0x5E;
+
+/// Takes the first complete TLV from a stream of bytes from NET, and anything
+/// before it, such as raw log output. Returns `None` if more bytes are needed.
+fn take_tlv(stream: &mut Vec<u8>) -> Option<(u16, Vec<u8>)> {
+    loop {
+        let start = stream
+            .windows(SYNC_WORD.len())
+            .position(|bytes| bytes == SYNC_WORD)?;
+        stream.drain(..start);
+
+        let header = stream.get(SYNC_WORD.len()..SYNC_WORD.len() + HEADER_SIZE)?;
+        let (tlv_type, length) = decode_header_bytes(header.try_into().unwrap());
+        if length > MAX_VALUE_SIZE {
+            // Not a real TLV, so look for the next sync word
+            stream.drain(..SYNC_WORD.len());
+            continue;
+        }
+
+        let value_start = SYNC_WORD.len() + HEADER_SIZE;
+        let value = stream.get(value_start..value_start + length)?.to_vec();
+        stream.drain(..value_start + length);
+        return Some((tlv_type, value));
+    }
+}
+
+/// Sends a message to NET and returns the value of the `expected` reply.
+async fn net_request(
+    core: &mut Core,
+    tlv_type: u16,
+    value: &[u8],
+    expected: u16,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut request = SYNC_WORD.to_vec();
+    request.extend(encode_header_bytes(tlv_type, value.len()));
+    request.extend(value);
+    core.write_tlv_raw(CtlToMgmt::ToNet, &request).await?;
+
+    let mut stream = Vec::new();
+    loop {
+        while let Some((tlv_type, value)) = take_tlv(&mut stream) {
+            if tlv_type == expected {
+                return Ok(value);
+            }
+            if tlv_type == NetToCtl::Error as u16 {
+                return Err(format!("NET error: {}", String::from_utf8_lossy(&value)).into());
+            }
+            // Skip others, such as a late reply to a ping
+        }
+        let tlv = core
+            .read_tlv_raw()
+            .await?
+            .ok_or("connection closed while waiting for NET")?;
+        if tlv.tlv_type == MgmtToCtl::FromNet {
+            stream.extend_from_slice(&tlv.value);
+        }
+    }
+}
 
 fn blaster_payload(pattern: BlasterPattern, num_bytes: usize) -> Vec<u8> {
     let mut payload = vec![0u8; num_bytes];
@@ -87,6 +154,7 @@ pub async fn handle_net(
         NetAction::Ping { .. }
             | NetAction::Wifi { .. }
             | NetAction::RelayUrl { .. }
+            | NetAction::NtpServer { .. }
             | NetAction::Loopback { .. }
             | NetAction::Logs { .. }
             | NetAction::Language { .. }
@@ -211,6 +279,29 @@ pub async fn handle_net(
             GetSetString::Set { value } => {
                 core.set_relay_url(&value).await?;
                 println!("Relay URL set to {}", value);
+                Ok(())
+            }
+        },
+        NetAction::NtpServer { action } => match action.unwrap_or_default() {
+            GetSetNtpServer::Get => {
+                let server = net_request(core, GET_NTP_SERVER, &[], NTP_SERVER).await?;
+                if server.is_empty() {
+                    println!("Not set, NET uses its default NTP server");
+                } else {
+                    println!("{}", String::from_utf8(server)?);
+                }
+                Ok(())
+            }
+            GetSetNtpServer::Set { value } if !value.is_empty() => {
+                let ack = NetToCtl::Ack as u16;
+                net_request(core, SET_NTP_SERVER, value.as_bytes(), ack).await?;
+                println!("NTP server set to {value}, NET uses it the next time it boots");
+                Ok(())
+            }
+            // An empty name clears it
+            GetSetNtpServer::Set { .. } | GetSetNtpServer::Clear => {
+                net_request(core, SET_NTP_SERVER, &[], NetToCtl::Ack as u16).await?;
+                println!("NTP server cleared, NET uses its default the next time it boots");
                 Ok(())
             }
         },
@@ -492,5 +583,54 @@ pub async fn handle_net(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tlv(tlv_type: u16, value: &[u8]) -> Vec<u8> {
+        let header = encode_header_bytes(tlv_type, value.len());
+        [&SYNC_WORD[..], &header, value].concat()
+    }
+
+    #[test]
+    fn take_tlv_skips_logs_and_waits_for_all_bytes() {
+        // NET sends logs on the same UART, and MGMT can split a TLV anywhere
+        let mut bytes = b"I (12) log LIN".to_vec();
+        bytes.extend(tlv(NTP_SERVER, b"pool.ntp.org"));
+        let mut stream = Vec::new();
+        for byte in &bytes[..bytes.len() - 1] {
+            stream.push(*byte);
+            assert_eq!(take_tlv(&mut stream), None);
+        }
+        stream.push(b'g');
+        assert_eq!(
+            take_tlv(&mut stream),
+            Some((NTP_SERVER, b"pool.ntp.org".to_vec()))
+        );
+        assert!(stream.is_empty());
+    }
+
+    #[test]
+    fn take_tlv_skips_bad_length_and_leaves_the_next_tlv() {
+        let mut stream = SYNC_WORD.to_vec();
+        stream.extend(encode_header_bytes(NTP_SERVER, MAX_VALUE_SIZE + 1));
+        stream.extend(tlv(NetToCtl::Ack as u16, b""));
+        stream.extend(tlv(NTP_SERVER, b"a"));
+        assert_eq!(
+            take_tlv(&mut stream),
+            Some((NetToCtl::Ack as u16, Vec::new()))
+        );
+        assert_eq!(take_tlv(&mut stream), Some((NTP_SERVER, b"a".to_vec())));
+        assert_eq!(take_tlv(&mut stream), None);
+    }
+
+    #[test]
+    fn ntp_message_values_are_not_used_by_link() {
+        assert!(link::CtlToNet::try_from(GET_NTP_SERVER).is_err());
+        assert!(link::CtlToNet::try_from(SET_NTP_SERVER).is_err());
+        assert!(NetToCtl::try_from(NTP_SERVER).is_err());
     }
 }

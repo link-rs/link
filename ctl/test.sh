@@ -119,6 +119,12 @@ run "net wifi list" "TestNet" "$CTL" net wifi
 run "net wifi clear (after add)" "Cleared all WiFi networks" "$CTL" net wifi clear
 run "net wifi list (empty)" "No WiFi networks configured" "$CTL" net wifi
 
+# ntp-server round-trip
+"$CTL" net ntp-server set "pool.ntp.org" >/dev/null 2>&1
+run "net ntp-server get" "pool.ntp.org" "$CTL" net ntp-server get
+run "net ntp-server clear" "NTP server cleared" "$CTL" net ntp-server clear
+run "net ntp-server get (after clear)" "Not set" "$CTL" net ntp-server get
+
 # relay-url round-trip
 "$CTL" net relay-url set "https://example.com/relay" >/dev/null 2>&1
 run "net relay-url get" "https://example.com/relay" "$CTL" net relay-url get
@@ -164,6 +170,7 @@ echo "--- Cleanup ---"
 "$CTL" net wifi clear >/dev/null 2>&1
 "$CTL" net channel clear >/dev/null 2>&1
 "$CTL" net relay-url set "" >/dev/null 2>&1
+"$CTL" net ntp-server clear >/dev/null 2>&1
 echo "Device restored to defaults."
 
 echo ""
