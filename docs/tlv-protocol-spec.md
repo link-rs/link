@@ -213,7 +213,8 @@ Messages from CTL host to MGMT chip.
 | 0x04  | SetPin         | 2 bytes (pin, value)       | Ack                           |
 | 0x05  | SetUiBaudRate  | 4 bytes (u32 BE baud rate) | Ack                           |
 | 0x06  | GetStackInfo   | (empty)                    | StackInfo                     |
-| 0x07  | RepaintStack   | (empty)                    | Ack                           |
+| 0x07  | GetBoardVersion | (empty)                   | BoardVersion                  |
+| 0x08  | RepaintStack   | (empty)                    | Ack                           |
 
 ### 6.2 MgmtToCtl (0x1X)
 
@@ -227,6 +228,7 @@ Messages from MGMT chip to CTL host.
 | 0x13  | Ack      | (empty)                          | Acknowledgment of command |
 | 0x14  | Hello    | 4 bytes (challenge XOR b"LINK")  | Response to Hello         |
 | 0x15  | StackInfo| JSON-serialized StackInfo    | Response to GetStackInfo  |
+| 0x16  | BoardVersion | 1 byte (u8, from the MGMT option bytes) | Response to GetBoardVersion |
 
 ### 6.3 CtlToUi (0x2X)
 
@@ -240,10 +242,29 @@ Messages from CTL to UI chip (tunneled through MGMT).
 | 0x23  | SetVersion   | 4 bytes (u32 BE version) | Ack                          |
 | 0x24  | GetSFrameKey | (empty)                  | SFrameKey                    |
 | 0x25  | SetSFrameKey | 16 bytes (AES-128 key)   | Ack                          |
-| 0x26  | SetLoopback  | 1 byte (UiLoopbackMode)  | Ack                          |
-| 0x27  | GetLoopback  | (empty)                  | Loopback                     |
+| 0x26  | GetLoopback  | (empty)                  | Loopback                     |
+| 0x27  | SetLoopback  | 1 byte (UiLoopbackMode)  | Ack                          |
 | 0x28  | GetStackInfo | (empty)                  | StackInfo                    |
 | 0x29  | RepaintStack | (empty)                  | Ack                          |
+| 0x2A  | GetLogsEnabled | (empty)                  | LogsEnabled                  |
+| 0x2B  | SetLogsEnabled | 1 byte (0=disabled, 1=enabled) | Ack                          |
+| 0x2C  | ClearStorage | (empty)                  | Ack                          |
+| 0x2D  | GetVolume    | (empty)                  | Volume                       |
+| 0x2E  | SetVolume    | 1 byte (u8 volume)       | Volume (see 7.11)            |
+| 0x2F  | AdjVolume    | 2 bytes (AdjDirection, u8 amount) | Volume                       |
+| 0x30  | GetMicPreamp | (empty)                  | MicPreamp                    |
+| 0x31  | SetMicPreamp | 1 byte (u8 level)        | MicPreamp (see 7.11)         |
+| 0x32  | AdjMicPreamp | 2 bytes (AdjDirection, u8 amount) | MicPreamp                    |
+| 0x33  | GetAudioTransmitMode | (empty)                  | AudioTransmitMode            |
+| 0x34  | SetAudioTransmitMode | 1 byte (AudioTransmitMode) | Ack                          |
+| 0x35  | GetAudioReceivedPath | (empty)                  | AudioReceivedPath            |
+| 0x36  | SetAudioReceivedPath | 1 byte (UiAudioReceivedPath) | Ack                          |
+| 0x37  | AudioFrame   | 1 byte channel_id + audio | (none)                       |
+| 0x38  | AudioStart   | (empty)                  | (none)                       |
+| 0x39  | AudioEnd     | (empty)                  | (none)                       |
+| 0x3A  | BlasterSend  | Test data, up to 640 bytes | Ack                          |
+| 0x3B  | BatteryLevel | 1 byte (0–100 percent)   | (none, sent by MGMT)         |
+| 0x3C  | UsbConnected | 1 byte (0=disconnected, 1=connected) | (none, sent by MGMT)         |
 | 0x3D  | GetDeviceId  | (empty)                  | DeviceId                     |
 | 0x3E  | SetDeviceId  | 4 bytes (device ID)      | Ack                          |
 | 0x3F  | GetExtraRandom | (empty)                | ExtraRandom                  |
@@ -264,6 +285,15 @@ Messages from UI chip to CTL (forwarded through MGMT via MgmtToCtl::FromUi).
 | 0x36  | Loopback     | 1 byte (UiLoopbackMode)       | Response to GetLoopback             |
 | 0x37  | Log          | UTF-8 log text                | Unsolicited debug log               |
 | 0x38  | StackInfo    | JSON-serialized StackInfo | Response to GetStackInfo            |
+| 0x39  | LogsEnabled  | 1 byte (0=disabled, 1=enabled) | Response to GetLogsEnabled          |
+| 0x3A  | Volume       | 1 byte (u8 volume)            | Response to Get/Set/AdjVolume       |
+| 0x3B  | MicPreamp    | 1 byte (u8 level)             | Response to Get/Set/AdjMicPreamp    |
+| 0x3C  | AudioTransmitMode | 1 byte (AudioTransmitMode)    | Response to GetAudioTransmitMode    |
+| 0x3D  | AudioReceivedPath | 1 byte (UiAudioReceivedPath)  | Response to GetAudioReceivedPath    |
+| 0x3E  | AudioStart   | (empty)                       | Button pressed, when audio goes to CTL |
+| 0x3F  | AudioEnd     | (empty)                       | Button released, when audio goes to CTL |
+| 0x40  | AudioFrame   | 1 byte channel_id + SFrame ciphertext | Audio sent to CTL                   |
+| 0x41  | AudioFrameUnprotected | 1 byte channel_id + media chunk | Audio already decrypted by UI       |
 | 0x42  | DeviceId     | 4 bytes (device ID)           | Response to GetDeviceId             |
 | 0x43  | ExtraRandom  | 16 bytes (random data)        | Response to GetExtraRandom          |
 
@@ -282,7 +312,25 @@ Messages from CTL to NET chip (tunneled through MGMT).
 | 0x46  | SetRelayUrl        | UTF-8 URL string         | Ack                          |
 | 0x47  | SetLoopback        | 1 byte (NetLoopbackMode) | Ack                          |
 | 0x48  | GetLoopback        | (empty)                  | Loopback                     |
-| 0x49  | GetJitterStats     | 1 byte (channel_id)      | JitterStats                  |
+| 0x49  | GetLogsEnabled     | (empty)                  | LogsEnabled                  |
+| 0x4A  | SetLogsEnabled     | 1 byte (0=disabled, 1=enabled) | Ack                          |
+| 0x4B  | ClearStorage       | (empty)                  | Ack                          |
+| 0x4C  | GetLanguage        | (empty)                  | Language                     |
+| 0x4D  | SetLanguage        | UTF-8 string, e.g. "en-US" | Ack                          |
+| 0x4E  | GetChannel         | (empty)                  | Channel                      |
+| 0x4F  | SetChannel         | JSON array               | Ack                          |
+| 0x50  | GetAi              | (empty)                  | Ai                           |
+| 0x51  | SetAi              | JSON object              | Ack                          |
+| 0x52  | BlasterSend        | Test data, up to 640 bytes | Ack                          |
+| 0x53  | GetBlaster         | (empty)                  | Blaster                      |
+| 0x54  | SetBlaster         | 3 bytes (see 7.6)        | Ack                          |
+| 0x55  | BurnJtagEfuse      | (empty), IRREVERSIBLE    | Ack                          |
+| 0x56  | GetUserId          | (empty)                  | UserId                       |
+| 0x57  | SetUserId          | 8 bytes (i64 BE)         | Ack                          |
+| 0x58  | GetUserName        | (empty)                  | UserName                     |
+| 0x59  | SetUserName        | UTF-8 string             | Ack                          |
+| 0x5A  | GetNtpServer       | (empty)                  | NtpServer                    |
+| 0x5B  | SetNtpServer       | UTF-8 host name or IP address, up to 253 bytes | Ack                          |
 
 ### 6.6 NetToCtl (0x5X)
 
@@ -297,7 +345,18 @@ Messages from NET chip to CTL (forwarded through MGMT via MgmtToCtl::FromNet).
 | 0x54  | Ack           | (empty)                             | Acknowledgment              |
 | 0x55  | Error         | UTF-8 error message                 | Error response              |
 | 0x56  | Loopback      | 1 byte (NetLoopbackMode)            | Response to GetLoopback     |
-| 0x57  | JitterStats   | JSON-serialized JitterStatsInfo | Response to GetJitterStats  |
+| 0x57  | LogsEnabled   | 1 byte (0=disabled, 1=enabled)      | Response to GetLogsEnabled  |
+| 0x58  | Language      | UTF-8 string                        | Response to GetLanguage     |
+| 0x59  | Channel       | JSON array                          | Response to GetChannel      |
+| 0x5A  | Ai            | JSON object                         | Response to GetAi           |
+| 0x5B  | Blaster       | 3 bytes (see 7.6)                   | Response to GetBlaster      |
+| 0x5C  | UserId        | 8 bytes (i64 BE)                    | Response to GetUserId       |
+| 0x5D  | UserName      | UTF-8 string                        | Response to GetUserName     |
+| 0x5E  | NtpServer     | UTF-8 host name or IP address       | Response to GetNtpServer    |
+
+`GetNtpServer`, `SetNtpServer` and `NtpServer` are defined in
+`ctl/src/handlers/net.rs`, not in `protocol.rs`. An empty server selects the
+default of NET. NET uses a new server the next time it boots.
 
 ### 6.7 UiToNet (0x6X)
 
@@ -307,6 +366,8 @@ Messages from UI to NET over the direct audio link.
 |-------|--------------|------------------------------------|------------|
 | 0x60  | CircularPing | Arbitrary echo data                | Test/debug |
 | 0x61  | AudioFrame   | 1 byte channel_id + SFrame ciphertext | Audio   |
+| 0x62  | AudioStart   | (empty)                            | Button pressed; NET ignores this |
+| 0x63  | AudioEnd     | (empty)                            | Button released; NET ignores this |
 
 ### 6.8 NetToUi (0x7X)
 
@@ -383,21 +444,11 @@ struct StackInfo {
 
 `stack_free = stack_size - stack_used`
 
-### 7.6 JitterStats
+### 7.6 Blaster
 
-JSON-serialized `JitterStatsInfo` struct:
+3 bytes: `[enabled: u8][blaster_size: i16 BE]`
 
-```rust
-#[derive(Serialize, Deserialize)]
-struct JitterStatsInfo {
-    received: u32,
-    output: u32,
-    underruns: u32,
-    overruns: u32,
-    level: u16,
-    state: u8,  // 0=Buffering, 1=Playing
-}
-```
+State of the NET blaster, which sends test data. `enabled` is 0 or 1.
 
 ### 7.7 Version
 
@@ -452,6 +503,16 @@ even at 115200, as the bootloader requires, and none at any other rate.
 
 Response: Ack
 
+### 7.11 Volume and Microphone Preamp
+
+`SetVolume` and `SetMicPreamp` are 1 byte with the new value. `AdjVolume` and
+`AdjMicPreamp` are 2 bytes: `[direction: AdjDirection][amount: u8]`.
+
+CTL expects the reply to be `Volume` or `MicPreamp` with the value that is now
+in use, and the hactar UI firmware sends that. The UI code in this repo sends
+`Ack` for `SetVolume` and `SetMicPreamp` instead, which CTL reports as an
+unexpected response.
+
 ## 8. Enumerated Value Types
 
 ### 8.1 ChannelId (u8)
@@ -505,6 +566,30 @@ Response: Ack
 |-------|------|----------------------------------------------------|
 | 0     | Low  | For BOOT: normal mode; for RST: hold in reset     |
 | 1     | High | For BOOT: bootloader mode; for RST: run           |
+
+### 8.7 AudioTransmitMode (u8) -- UI Chip
+
+| Value | Name | Description                         |
+|-------|------|-------------------------------------|
+| 0     | Net  | Normal operation; audio sent to NET |
+| 1     | Ctl  | Audio sent to CTL via MGMT          |
+| 2     | Both | Audio sent to NET and CTL           |
+
+### 8.8 UiAudioReceivedPath (u8) -- UI Chip
+
+| Value | Name       | Description                                    |
+|-------|------------|------------------------------------------------|
+| 0     | None       | Received audio is dropped                      |
+| 1     | Headphones | Received audio is played on the UI (default)   |
+| 2     | Ctl        | Received audio is sent to CTL via MGMT         |
+| 3     | Both       | Received audio is played and also sent to CTL  |
+
+### 8.9 AdjDirection (u8) -- UI Chip
+
+| Value | Name | Description        |
+|-------|------|--------------------|
+| 0     | Down | Decrease the value |
+| 1     | Up   | Increase the value |
 
 ## 9. Audio Frame Format
 
