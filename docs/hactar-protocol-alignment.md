@@ -6,6 +6,9 @@ This document tracks the protocol alignment between Link CTL/MGMT and hactar UI/
 
 All protocol values and data formats are now aligned between Link and hactar.
 
+The tags from `0x0080` are shared by both directions between MGMT and UI, so that no tag
+is used in both.
+
 ---
 
 ## UI Chip Protocol (MGMT <-> UI)
@@ -30,23 +33,23 @@ All protocol values and data formats are now aligned between Link and hactar.
 | GetVolume | `0x002D` | None |
 | SetVolume | `0x002E` | 1 byte: volume |
 | AdjVolume | `0x002F` | 2 bytes: direction (0=Down, 1=Up), amount |
-| GetMicPreamp | `0x0030` | None |
-| SetMicPreamp | `0x0031` | 1 byte: level |
-| AdjMicPreamp | `0x0032` | 2 bytes: direction (0=Down, 1=Up), amount |
-| GetAudioTransmitMode | `0x0033` | None |
-| SetAudioTransmitMode | `0x0034` | 1 byte: mode (0=Net, 1=Ctl, 2=Both) |
-| GetAudioReceivedPath | `0x0035` | None |
-| SetAudioReceivedPath | `0x0036` | 1 byte: path (0=None, 1=Headphones, 2=Ctl, 3=Both) |
-| AudioFrame | `0x0037` | `[channel_id: u8]` + audio |
-| AudioStart | `0x0038` | None |
-| AudioEnd | `0x0039` | None |
-| BlasterSend | `0x003A` | Test data, up to 640 bytes |
 | BatteryLevel | `0x003B` | 1 byte: 0 to 100 percent |
-| UsbConnected | `0x003C` | 1 byte: 0=disconnected, 1=connected |
-| GetDeviceId | `0x003D` | None |
-| SetDeviceId | `0x003E` | 4 bytes |
-| GetExtraRandom | `0x003F` | None |
-| SetExtraRandom | `0x0040` | 16 bytes |
+| SetExtraRandom | `0x0080` | 16 bytes |
+| GetDeviceId | `0x0081` | None |
+| GetMicPreamp | `0x0082` | None |
+| SetAudioTransmitMode | `0x0084` | 1 byte: mode (0=Net, 1=Ctl, 2=Both) |
+| SetMicPreamp | `0x0085` | 1 byte: level |
+| AdjMicPreamp | `0x0086` | 2 bytes: direction (0=Down, 1=Up), amount |
+| GetAudioTransmitMode | `0x0087` | None |
+| GetAudioReceivedPath | `0x0088` | None |
+| SetAudioReceivedPath | `0x0089` | 1 byte: path (0=None, 1=Headphones, 2=Ctl, 3=Both) |
+| AudioFrame | `0x008A` | `[channel_id: u8]` + audio |
+| AudioStart | `0x008B` | None |
+| AudioEnd | `0x008C` | None |
+| BlasterSend | `0x008D` | Test data, up to 640 bytes |
+| UsbConnected | `0x008E` | 1 byte: 0=disconnected, 1=connected |
+| SetDeviceId | `0x008F` | 4 bytes |
+| GetExtraRandom | `0x0090` | None |
 
 The hactar C++ headers name `AudioReceivedPath` as `AudioReceiveMode`, and do not have
 the device ID and extra random messages.
@@ -66,7 +69,6 @@ the device ID and extra random messages.
 | StackInfo | `0x0038` | JSON: `{"stack_base":...,"stack_top":...,"stack_size":...,"stack_used":...}` |
 | LogsEnabled | `0x0039` | 1 byte: 0=disabled, 1=enabled |
 | Volume | `0x003A` | 1 byte: volume |
-| MicPreamp | `0x003B` | 1 byte: level |
 | AudioTransmitMode | `0x003C` | 1 byte: mode (0=Net, 1=Ctl, 2=Both) |
 | AudioReceivedPath | `0x003D` | 1 byte: path (0=None, 1=Headphones, 2=Ctl, 3=Both) |
 | AudioStart | `0x003E` | None |
@@ -75,6 +77,7 @@ the device ID and extra random messages.
 | AudioFrameUnprotected | `0x0041` | `[channel_id: u8][media_chunk]` |
 | DeviceId | `0x0042` | 4 bytes |
 | ExtraRandom | `0x0043` | 16 bytes |
+| MicPreamp | `0x0083` | 1 byte: level |
 
 ---
 
