@@ -5,8 +5,8 @@ mod storage;
 // Re-export jitter buffer from shared
 pub use crate::shared::{BUFFER_FRAMES, JitterBuffer, JitterState, JitterStats, MIN_START_LEVEL};
 pub use storage::{
-    MAX_MOQ_NAMESPACE_LEN, MAX_MOQ_TRACK_NAME_LEN, MAX_RELAY_URL_LEN, MAX_WIFI_SSIDS, MoqError,
-    MoqExampleType, NetStorage, WifiSsid,
+    MAX_MOQ_NAMESPACE_LEN, MAX_MOQ_TRACK_NAME_LEN, MAX_RELAY_URL_LEN, MAX_USER_NAME_LEN,
+    MAX_WIFI_SSIDS, MoqError, MoqExampleType, NetStorage, WifiSsid,
 };
 
 use crate::info;

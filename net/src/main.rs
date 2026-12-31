@@ -20,7 +20,9 @@ use esp_idf_svc::{
 };
 use link::{
     decode_header_bytes, encode_header_bytes,
-    net::{JitterBuffer, JitterState, WifiSsid, MAX_RELAY_URL_LEN, MAX_WIFI_SSIDS},
+    net::{
+        JitterBuffer, JitterState, WifiSsid, MAX_RELAY_URL_LEN, MAX_USER_NAME_LEN, MAX_WIFI_SSIDS,
+    },
     uart_config, ChannelId, Color, CtlToNet, NetLoopbackMode, NetToCtl, NetToUi, UiToNet,
     HEADER_SIZE, MAX_VALUE_SIZE, SYNC_WORD,
 };
@@ -785,6 +787,8 @@ struct NvsStorage {
     language: String,
     channel: String,
     ai: String,
+    user_id: i64,
+    user_name: String,
     logs_enabled: bool,
 }
 
@@ -795,6 +799,8 @@ const NVS_KEY_LOGS: &str = "logs_enabled";
 const NVS_KEY_LANGUAGE: &str = "language";
 const NVS_KEY_CHANNEL: &str = "channel";
 const NVS_KEY_AI: &str = "ai";
+const NVS_KEY_USER_ID: &str = "user_id";
+const NVS_KEY_USER_NAME: &str = "user_name";
 
 impl NvsStorage {
     /// Load storage from NVS
@@ -806,6 +812,8 @@ impl NvsStorage {
             language: String::new(),
             channel: String::new(),
             ai: String::new(),
+            user_id: 0,
+            user_name: String::new(),
             logs_enabled: true,
         };
 
@@ -904,6 +912,29 @@ impl NvsStorage {
                     warn!("net: failed to read AI config from NVS: {:?}", e);
                 }
             }
+
+            // Load user ID
+            match nvs.get_i64(NVS_KEY_USER_ID) {
+                Ok(Some(user_id)) => storage.user_id = user_id,
+                Ok(None) => {}
+                Err(e) => {
+                    warn!("net: failed to read user ID from NVS: {:?}", e);
+                }
+            }
+
+            // Load user name
+            let mut user_name_buf = [0u8; MAX_USER_NAME_LEN];
+            match nvs.get_blob(NVS_KEY_USER_NAME, &mut user_name_buf) {
+                Ok(Some(data)) => {
+                    if let Ok(user_name) = core::str::from_utf8(data) {
+                        storage.user_name = user_name.to_string();
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    warn!("net: failed to read user name from NVS: {:?}", e);
+                }
+            }
         }
 
         storage
@@ -956,6 +987,16 @@ impl NvsStorage {
             let _ = nvs.remove(NVS_KEY_AI);
         }
 
+        // Save user ID
+        nvs.set_i64(NVS_KEY_USER_ID, self.user_id)?;
+
+        // Save user name
+        if !self.user_name.is_empty() {
+            nvs.set_blob(NVS_KEY_USER_NAME, self.user_name.as_bytes())?;
+        } else {
+            let _ = nvs.remove(NVS_KEY_USER_NAME);
+        }
+
         Ok(())
     }
 
@@ -979,6 +1020,8 @@ impl NvsStorage {
         self.language.clear();
         self.channel.clear();
         self.ai.clear();
+        self.user_id = 0;
+        self.user_name.clear();
         self.logs_enabled = true;
     }
 }
@@ -1142,6 +1185,10 @@ fn main() {
     // Loopback mode state
     let mut loopback = NetLoopbackMode::Off;
 
+    // Blaster state
+    let mut blaster_enabled = false;
+    let mut blaster_size = -1i16;
+
     // Per-channel jitter buffers
     let mut ptt_buffer = JitterBuffer::new();
     let mut ptt_ai_buffer = JitterBuffer::new();
@@ -1169,6 +1216,8 @@ fn main() {
                     &ui_uart,
                     &mut storage,
                     &mut loopback,
+                    &mut blaster_enabled,
+                    &mut blaster_size,
                     &moq_cmd_tx,
                     &ptt_buffer,
                     &ptt_ai_buffer,
@@ -1440,6 +1489,8 @@ fn handle_mgmt_message(
     ui_uart: &UartDriver,
     storage: &mut NvsStorage,
     loopback: &mut NetLoopbackMode,
+    blaster_enabled: &mut bool,
+    blaster_size: &mut i16,
     moq_cmd_tx: &Sender<MoqCommand>,
     _ptt_buffer: &JitterBuffer,
     _ptt_ai_buffer: &JitterBuffer,
@@ -1597,6 +1648,58 @@ fn handle_mgmt_message(
                 write_tlv(mgmt_uart, NetToCtl::Error, b"utf8");
             }
         }
+        CtlToNet::BlasterSend => {
+            write_tlv(mgmt_uart, NetToCtl::Ack, &[]);
+        }
+        CtlToNet::GetBlaster => {
+            let size = blaster_size.to_be_bytes();
+            write_tlv(
+                mgmt_uart,
+                NetToCtl::Blaster,
+                &[*blaster_enabled as u8, size[0], size[1]],
+            );
+        }
+        CtlToNet::SetBlaster => {
+            *blaster_enabled = value.first().copied().unwrap_or(0) != 0;
+            *blaster_size = if value.len() >= 3 {
+                i16::from_be_bytes([value[1], value[2]])
+            } else {
+                -1
+            };
+            write_tlv(mgmt_uart, NetToCtl::Ack, &[]);
+        }
+        CtlToNet::GetUserId => {
+            write_tlv(mgmt_uart, NetToCtl::UserId, &storage.user_id.to_be_bytes());
+        }
+        CtlToNet::SetUserId => {
+            if let Ok(bytes) = <[u8; 8]>::try_from(value) {
+                storage.user_id = i64::from_be_bytes(bytes);
+                if storage.save().is_ok() {
+                    write_tlv(mgmt_uart, NetToCtl::Ack, &[]);
+                } else {
+                    write_tlv(mgmt_uart, NetToCtl::Error, b"save");
+                }
+            } else {
+                write_tlv(mgmt_uart, NetToCtl::Error, b"length");
+            }
+        }
+        CtlToNet::GetUserName => {
+            write_tlv(mgmt_uart, NetToCtl::UserName, storage.user_name.as_bytes());
+        }
+        CtlToNet::SetUserName => {
+            if value.len() > MAX_USER_NAME_LEN {
+                write_tlv(mgmt_uart, NetToCtl::Error, b"length");
+            } else if let Ok(user_name) = core::str::from_utf8(value) {
+                storage.user_name = user_name.to_string();
+                if storage.save().is_ok() {
+                    write_tlv(mgmt_uart, NetToCtl::Ack, &[]);
+                } else {
+                    write_tlv(mgmt_uart, NetToCtl::Error, b"save");
+                }
+            } else {
+                write_tlv(mgmt_uart, NetToCtl::Error, b"utf8");
+            }
+        }
         CtlToNet::BurnJtagEfuse => {
             // IRREVERSIBLE: Burn efuse to disable USB JTAG debugging
             // This matches hactar's implementation in efuse_burner.cc
@@ -1682,5 +1785,7 @@ fn handle_ui_message(
                 });
             }
         }
+        // Only used by CTL for capture timing
+        UiToNet::AudioStart | UiToNet::AudioEnd => {}
     }
 }
