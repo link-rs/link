@@ -165,7 +165,7 @@ type and length: `4C 49 4E 4B 00 3B 00 00 00 01 PP`, where `PP` is the percentag
 
 | Value | Name | Payload | Trigger |
 |-------|------|---------|---------|
-| 0x3C | UsbConnected | One `u8`: 1=connected, 0=disconnected | Initial debounced state, connection changes, and 60 seconds after the last USB report on EV17 |
+| 0x8E | UsbConnected | One `u8`: 1=connected, 0=disconnected | Initial debounced state, connection changes, and 60 seconds after the last USB report on EV17 |
 
 MGMT samples USB_CC1_DETECT on PA6 (ADC_IN6) and USB_CC2_DETECT on PA7
 (ADC_IN7) every 100 ms, averaging 16 readings per channel and compensating with
@@ -194,11 +194,14 @@ suppressed during UI reset/bootloader operation and refreshed every 60 seconds
 so UI can recover the current state after restarting. EV16 retains its PA6/PA7
 LED outputs and sends no USB reports.
 
-Example connected frame: `4C 49 4E 4B 00 3C 00 00 00 01 01`.
+Example connected frame: `4C 49 4E 4B 00 8E 00 00 00 01 01`.
 
 Each communication direction has its own type enumeration. Types are assigned
 as `u16` values using the base offsets below, with sequential numbering from
 the base.
+
+CtlToUi and UiToCtl also share the tags from 0x80, so that no tag is used in both
+directions between CTL and UI.
 
 ### 6.1 CtlToMgmt (0x0X)
 
@@ -252,23 +255,23 @@ Messages from CTL to UI chip (tunneled through MGMT).
 | 0x2D  | GetVolume    | (empty)                  | Volume                       |
 | 0x2E  | SetVolume    | 1 byte (u8 volume)       | Volume (see 7.11)            |
 | 0x2F  | AdjVolume    | 2 bytes (AdjDirection, u8 amount) | Volume                       |
-| 0x30  | GetMicPreamp | (empty)                  | MicPreamp                    |
-| 0x31  | SetMicPreamp | 1 byte (u8 level)        | MicPreamp (see 7.11)         |
-| 0x32  | AdjMicPreamp | 2 bytes (AdjDirection, u8 amount) | MicPreamp                    |
-| 0x33  | GetAudioTransmitMode | (empty)                  | AudioTransmitMode            |
-| 0x34  | SetAudioTransmitMode | 1 byte (AudioTransmitMode) | Ack                          |
-| 0x35  | GetAudioReceivedPath | (empty)                  | AudioReceivedPath            |
-| 0x36  | SetAudioReceivedPath | 1 byte (UiAudioReceivedPath) | Ack                          |
-| 0x37  | AudioFrame   | 1 byte channel_id + audio | (none)                       |
-| 0x38  | AudioStart   | (empty)                  | (none)                       |
-| 0x39  | AudioEnd     | (empty)                  | (none)                       |
-| 0x3A  | BlasterSend  | Test data, up to 640 bytes | Ack                          |
 | 0x3B  | BatteryLevel | 1 byte (0–100 percent)   | (none, sent by MGMT)         |
-| 0x3C  | UsbConnected | 1 byte (0=disconnected, 1=connected) | (none, sent by MGMT)         |
-| 0x3D  | GetDeviceId  | (empty)                  | DeviceId                     |
-| 0x3E  | SetDeviceId  | 4 bytes (device ID)      | Ack                          |
-| 0x3F  | GetExtraRandom | (empty)                | ExtraRandom                  |
-| 0x40  | SetExtraRandom | 16 bytes (random data) | Ack                          |
+| 0x80  | SetExtraRandom | 16 bytes (random data) | Ack                          |
+| 0x81  | GetDeviceId  | (empty)                  | DeviceId                     |
+| 0x82  | GetMicPreamp | (empty)                  | MicPreamp                    |
+| 0x84  | SetAudioTransmitMode | 1 byte (AudioTransmitMode) | Ack                          |
+| 0x85  | SetMicPreamp | 1 byte (u8 level)        | MicPreamp (see 7.11)         |
+| 0x86  | AdjMicPreamp | 2 bytes (AdjDirection, u8 amount) | MicPreamp                    |
+| 0x87  | GetAudioTransmitMode | (empty)                  | AudioTransmitMode            |
+| 0x88  | GetAudioReceivedPath | (empty)                  | AudioReceivedPath            |
+| 0x89  | SetAudioReceivedPath | 1 byte (UiAudioReceivedPath) | Ack                          |
+| 0x8A  | AudioFrame   | 1 byte channel_id + audio | (none)                       |
+| 0x8B  | AudioStart   | (empty)                  | (none)                       |
+| 0x8C  | AudioEnd     | (empty)                  | (none)                       |
+| 0x8D  | BlasterSend  | Test data, up to 640 bytes | Ack                          |
+| 0x8E  | UsbConnected | 1 byte (0=disconnected, 1=connected) | (none, sent by MGMT)         |
+| 0x8F  | SetDeviceId  | 4 bytes (device ID)      | Ack                          |
+| 0x90  | GetExtraRandom | (empty)                | ExtraRandom                  |
 
 ### 6.4 UiToCtl (0x3X)
 
@@ -287,7 +290,6 @@ Messages from UI chip to CTL (forwarded through MGMT via MgmtToCtl::FromUi).
 | 0x38  | StackInfo    | JSON-serialized StackInfo | Response to GetStackInfo            |
 | 0x39  | LogsEnabled  | 1 byte (0=disabled, 1=enabled) | Response to GetLogsEnabled          |
 | 0x3A  | Volume       | 1 byte (u8 volume)            | Response to Get/Set/AdjVolume       |
-| 0x3B  | MicPreamp    | 1 byte (u8 level)             | Response to Get/Set/AdjMicPreamp    |
 | 0x3C  | AudioTransmitMode | 1 byte (AudioTransmitMode)    | Response to GetAudioTransmitMode    |
 | 0x3D  | AudioReceivedPath | 1 byte (UiAudioReceivedPath)  | Response to GetAudioReceivedPath    |
 | 0x3E  | AudioStart   | (empty)                       | Button pressed, when audio goes to CTL |
@@ -296,6 +298,7 @@ Messages from UI chip to CTL (forwarded through MGMT via MgmtToCtl::FromUi).
 | 0x41  | AudioFrameUnprotected | 1 byte channel_id + media chunk | Audio already decrypted by UI       |
 | 0x42  | DeviceId     | 4 bytes (device ID)           | Response to GetDeviceId             |
 | 0x43  | ExtraRandom  | 16 bytes (random data)        | Response to GetExtraRandom          |
+| 0x83  | MicPreamp    | 1 byte (u8 level)             | Response to Get/Set/AdjMicPreamp    |
 
 ### 6.5 CtlToNet (0x4X)
 

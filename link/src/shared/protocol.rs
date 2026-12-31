@@ -225,6 +225,7 @@ pub enum MgmtToCtl {
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, IntoPrimitive, TryFromPrimitive)]
 #[repr(u16)]
+// The tags from 0x80 are shared with UiToCtl, so that no tag is in both.
 pub enum CtlToUi {
     Ping = 0x20,
     CircularPing,
@@ -252,16 +253,22 @@ pub enum CtlToUi {
     SetVolume,
     /// Adjust output volume (2 bytes: AdjVolume, amount)
     AdjVolume,
+    /// Battery level from MGMT (one byte, 0..=100 percent), sent every 45 seconds on EV17.
+    BatteryLevel = 0x3B,
+    /// Set the extra random data stored in EEPROM (16 bytes)
+    SetExtraRandom = 0x80,
+    /// Get the device ID stored in EEPROM (returns DeviceId)
+    GetDeviceId,
     /// Get microphone preamp level (returns 1 byte: u8)
     GetMicPreamp,
+    /// Set audio transmit mode (1 byte: AudioTransmitMode - 0=Net, 1=Ctl)
+    SetAudioTransmitMode = 0x84,
     /// Set microphone preamp level (1 byte: u8)
     SetMicPreamp,
     /// Adjust microphone preamp level (2 bytes: AdjMicPreamp, amount)
     AdjMicPreamp,
     /// Get audio transmit mode (returns AudioTransmitMode)
     GetAudioTransmitMode,
-    /// Set audio transmit mode (1 byte: AudioTransmitMode - 0=Net, 1=Ctl)
-    SetAudioTransmitMode,
     /// Get received audio output path (returns UiAudioReceivedPath)
     GetAudioReceivedPath,
     /// Set received audio output path (1 byte: UiAudioReceivedPath)
@@ -274,18 +281,12 @@ pub enum CtlToUi {
     AudioEnd,
     /// Test payload for UART blasting (raw bytes, up to 640 bytes)
     BlasterSend,
-    /// Battery level from MGMT (one byte, 0..=100 percent), sent every 45 seconds on EV17.
-    BatteryLevel,
     /// USB-C source detected by MGMT (one byte: 0=disconnected, 1=connected).
     UsbConnected,
-    /// Get the device ID stored in EEPROM (returns DeviceId)
-    GetDeviceId,
     /// Set the device ID stored in EEPROM (4 bytes)
     SetDeviceId,
     /// Get the extra random data stored in EEPROM (returns ExtraRandom)
     GetExtraRandom,
-    /// Set the extra random data stored in EEPROM (16 bytes)
-    SetExtraRandom,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, IntoPrimitive, TryFromPrimitive)]
@@ -307,10 +308,8 @@ pub enum UiToCtl {
     LogsEnabled,
     /// Output volume (1 byte: u8)
     Volume,
-    /// Microphone preamp level (1 byte: u8)
-    MicPreamp,
     /// Audio transmit mode (1 byte: AudioTransmitMode - 0=Net, 1=Ctl)
-    AudioTransmitMode,
+    AudioTransmitMode = 0x3C,
     /// Received audio output path (1 byte: UiAudioReceivedPath)
     AudioReceivedPath,
     /// Audio capture started (button pressed) - sent when audio-mode=ctl
@@ -327,6 +326,8 @@ pub enum UiToCtl {
     DeviceId,
     /// Extra random data stored in EEPROM (16 bytes)
     ExtraRandom,
+    /// Microphone preamp level (1 byte: u8)
+    MicPreamp = 0x83,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, IntoPrimitive, TryFromPrimitive)]
@@ -491,5 +492,30 @@ impl core::fmt::Display for JitterState {
             JitterState::Buffering => write!(f, "Buffering"),
             JitterState::Playing => write!(f, "Playing"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_tags_do_not_overlap() {
+        let to_ui = |tag| CtlToUi::try_from(tag).is_ok();
+        let from_ui = |tag| UiToCtl::try_from(tag).is_ok();
+
+        assert!((0..=u16::MAX).all(|tag| !(to_ui(tag) && from_ui(tag))));
+        assert_eq!((0..=u16::MAX).filter(|&tag| to_ui(tag)).count(), 33);
+        assert_eq!((0..=u16::MAX).filter(|&tag| from_ui(tag)).count(), 20);
+        // Every tag from 0x80 to 0x90 is used, and no other link uses them.
+        assert!((0x80..=0x90).all(|tag| to_ui(tag) || from_ui(tag)));
+        assert!((0x80..=0x90).all(|tag| {
+            CtlToMgmt::try_from(tag).is_err()
+                && MgmtToCtl::try_from(tag).is_err()
+                && CtlToNet::try_from(tag).is_err()
+                && NetToCtl::try_from(tag).is_err()
+                && UiToNet::try_from(tag).is_err()
+                && NetToUi::try_from(tag).is_err()
+        }));
     }
 }
