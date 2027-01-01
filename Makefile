@@ -8,6 +8,14 @@ MGMT_BIN = mgmt/target/thumbv6m-none-eabi/debug/mgmt.bin
 NET_BIN = net/target/xtensa-esp32s3-espidf/debug/net
 NET_PARTITIONS = net/partitions.csv
 
+# The NET build uses its own ESP-IDF (version pinned in net/.cargo/config.toml).
+# Ignore any other ESP-IDF activated in the calling shell by its export.sh.
+unexport IDF_PATH IDF_PYTHON_ENV_PATH IDF_TOOLS_PATH ESP_IDF_VERSION
+
+# export.sh also puts its own clang first in PATH. If LIBCLANG_PATH points at a
+# different clang, quicr's bindgen fails with "unknown type name 'uint32_t'".
+export PATH := $(shell printf '%s' "$$PATH" | tr ':' '\n' | grep -v '/esp-clang/bin/*$$' | paste -sd: -)
+
 # Build all firmwares and control program
 all: $(UI_BIN) $(MGMT_BIN) $(NET_BIN) ctl web-ctl
 	@echo "Build complete."
