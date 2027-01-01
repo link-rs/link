@@ -24,7 +24,7 @@ experimental = ["esp-idf-svc/experimental"]
 
 [dependencies]
 log = "0.4"
-esp-idf-svc = { version = "0.51" }
+esp-idf-svc = { version = "0.54.3" }
 embassy-time = { version = "0.5", features = ["generic-queue-8"] }
 quicr = { version = "0.1.0", features = ["esp-idf"] }
 link = { path = "../link", default-features = false, features = ["net"] }
@@ -32,7 +32,7 @@ heapless = { version = "0.9", features = ["serde"] }
 serde-json-core = { version = "0.6", features = ["std"] }
 serde_json = "1"
 embedded-io = "0.7"
-embedded-svc = { version = "0.28.1", default-features = false }
+embedded-svc = { version = "0.29", default-features = false }
 
 [build-dependencies]
 embuild = "0.33"

@@ -12,7 +12,7 @@ build-std = ["std", "panic_abort"]
 [env]
 MCU="esp32s3"
 # Note: this variable is not used by the pio builder (`cargo build --features pio`)
-ESP_IDF_VERSION = "v5.3.3"
+ESP_IDF_VERSION = "v5.5.7"
 # Copy partitions.csv into the generated ESP-IDF project, where sdkconfig.defaults
 # refers to it. The leading "/" matches only the file in this directory.
 ESP_IDF_GLOB_PARTITIONS_BASE = { value = ".", relative = true }

@@ -11,8 +11,8 @@
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
     hal::{
-        gpio::{OutputPin, PinDriver},
-        prelude::Peripherals,
+        gpio::{Output, PinDriver},
+        peripherals::Peripherals,
         task::block_on,
         uart::{self, UartDriver},
     },
@@ -1325,13 +1325,13 @@ fn main() {
 }
 
 // GPIO stub type for UART driver (no CTS/RTS)
-type GpioStub = esp_idf_svc::hal::gpio::Gpio0;
+type GpioStub = esp_idf_svc::hal::gpio::Gpio0<'static>;
 
 /// Set LED color (active low RGB LED)
-fn set_led_color<R: OutputPin, G: OutputPin, B: OutputPin>(
-    led_r: &mut PinDriver<'_, R, esp_idf_svc::hal::gpio::Output>,
-    led_g: &mut PinDriver<'_, G, esp_idf_svc::hal::gpio::Output>,
-    led_b: &mut PinDriver<'_, B, esp_idf_svc::hal::gpio::Output>,
+fn set_led_color(
+    led_r: &mut PinDriver<'_, Output>,
+    led_g: &mut PinDriver<'_, Output>,
+    led_b: &mut PinDriver<'_, Output>,
     color: Color,
 ) {
     // Active low: set_low() turns LED on, set_high() turns LED off
